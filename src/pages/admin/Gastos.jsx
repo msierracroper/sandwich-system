@@ -29,6 +29,8 @@ const EMPTY_FORM = {
   date: new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" }),
   categoryId: "",
   itemId: "",
+  quantity: "",
+  unitId: "",
   note: "",
   amount: "",
 };
@@ -40,12 +42,13 @@ export default function Gastos() {
   const [expenses, setExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
+  const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState(null); // { date, description, amount }
+  const [editForm, setEditForm] = useState(null); // { date, description, quantity, unitId, amount }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -53,18 +56,22 @@ export default function Gastos() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [showNewItem, setShowNewItem] = useState(false);
   const [newItemName, setNewItemName] = useState("");
+  const [showNewUnit, setShowNewUnit] = useState(false);
+  const [newUnitName, setNewUnitName] = useState("");
   const [showManageCategories, setShowManageCategories] = useState(false);
 
   const [filterCat, setFilterCat] = useState("todos");
   const [periodo, setPeriodo] = useState("semana"); // 'hoy' | 'semana' | 'mes'
 
   async function loadCatalog() {
-    const [{ data: cats }, { data: itemsData }] = await Promise.all([
+    const [{ data: cats }, { data: itemsData }, { data: unitsData }] = await Promise.all([
       supabase.from("expense_categories").select("*").eq("active", true).order("name"),
       supabase.from("expense_items").select("*").eq("active", true).order("name"),
+      supabase.from("measurement_units").select("*").eq("active", true).order("name"),
     ]);
     setCategories(cats ?? []);
     setItems(itemsData ?? []);
+    setUnits(unitsData ?? []);
   }
 
   async function loadExpenses() {
@@ -88,7 +95,7 @@ export default function Gastos() {
 
     const { data } = await supabase
       .from("expenses")
-      .select("*")
+      .select("*, measurement_units(name)")
       .gte("date", from)
       .order("date", { ascending: false })
       .order("created_at", { ascending: false });
@@ -157,7 +164,13 @@ export default function Gastos() {
 
   function openEdit(e) {
     setEditingId(e.id);
-    setEditForm({ date: e.date, description: e.description, amount: String(e.amount) });
+    setEditForm({
+      date: e.date,
+      description: e.description,
+      quantity: e.quantity != null ? String(e.quantity) : "",
+      unitId: e.unit_id ?? "",
+      amount: String(e.amount),
+    });
     setError("");
     setShowForm(true);
   }
@@ -219,6 +232,24 @@ export default function Gastos() {
     setShowNewItem(false);
   }
 
+  async function addUnit() {
+    if (!newUnitName.trim()) return;
+    setError("");
+    const { data, error: err } = await supabase
+      .from("measurement_units")
+      .insert({ name: newUnitName.trim() })
+      .select()
+      .single();
+    if (err) {
+      setError("Error al crear unidad — puede que ya exista con ese nombre");
+      return;
+    }
+    setUnits((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
+    setForm((f) => ({ ...f, unitId: data.id }));
+    setNewUnitName("");
+    setShowNewUnit(false);
+  }
+
   async function saveExpense() {
     setError("");
     if (!form.categoryId) {
@@ -233,10 +264,18 @@ export default function Gastos() {
       setError("El monto debe ser mayor a 0");
       return;
     }
+    if (form.quantity && !form.unitId) {
+      setError("Elige la unidad de medida de la cantidad");
+      return;
+    }
+    if (!form.quantity && form.unitId) {
+      setError("Falta la cantidad");
+      return;
+    }
 
     const category = categories.find((c) => c.id === form.categoryId);
     const item = items.find((i) => i.id === form.itemId);
-    const description = item.name + (form.note.trim() ? ` (${form.note.trim()})` : "");
+    const description = item.name + (form.note.trim() ? ` — ${form.note.trim()}` : "");
 
     setSaving(true);
     const { error: err } = await supabase.from("expenses").insert({
@@ -244,6 +283,8 @@ export default function Gastos() {
       category: category.name,
       description,
       amount: Number(form.amount),
+      quantity: form.quantity ? Number(form.quantity) : null,
+      unit_id: form.unitId || null,
       expense_item_id: item.id,
       created_by: profile.id,
     });
@@ -270,12 +311,22 @@ export default function Gastos() {
       setError("El monto debe ser mayor a 0");
       return;
     }
+    if (editForm.quantity && !editForm.unitId) {
+      setError("Elige la unidad de medida de la cantidad");
+      return;
+    }
+    if (!editForm.quantity && editForm.unitId) {
+      setError("Falta la cantidad");
+      return;
+    }
     setSaving(true);
     const { error: err } = await supabase
       .from("expenses")
       .update({
         date: editForm.date,
         description: editForm.description.trim(),
+        quantity: editForm.quantity ? Number(editForm.quantity) : null,
+        unit_id: editForm.unitId || null,
         amount: Number(editForm.amount),
       })
       .eq("id", editingId);
@@ -432,6 +483,11 @@ export default function Gastos() {
                           <span style={{ ...s.catPill, backgroundColor: st.bg, color: st.color }}>
                             {e.category}
                           </span>
+                          {e.quantity != null && (
+                            <span style={s.qtyPill}>
+                              {e.quantity} {e.measurement_units?.name ?? ""}
+                            </span>
+                          )}
                           <span style={s.expenseDate}>{formatDate(e.date)}</span>
                         </div>
                       </div>
@@ -490,6 +546,39 @@ export default function Gastos() {
                     setEditForm((f) => ({ ...f, description: e.target.value }))
                   }
                 />
+
+                <div style={s.row2}>
+                  <div style={{ flex: 1 }}>
+                    <p style={s.label}>Cantidad (opcional)</p>
+                    <input
+                      style={s.input}
+                      type="number"
+                      placeholder="1,2"
+                      value={editForm.quantity}
+                      onChange={(e) =>
+                        setEditForm((f) => ({ ...f, quantity: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <p style={s.label}>Unidad</p>
+                    <select
+                      style={s.select}
+                      value={editForm.unitId}
+                      onChange={(e) =>
+                        setEditForm((f) => ({ ...f, unitId: e.target.value }))
+                      }
+                    >
+                      <option value="">—</option>
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <p style={s.label}>
                   Monto (COP) <span style={{ color: c.danger }}>*</span>
                 </p>
@@ -599,10 +688,59 @@ export default function Gastos() {
                   </>
                 )}
 
+                <div style={s.row2}>
+                  <div style={{ flex: 1 }}>
+                    <p style={s.label}>Cantidad (opcional)</p>
+                    <input
+                      style={s.input}
+                      type="number"
+                      placeholder="1,2"
+                      value={form.quantity}
+                      onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))}
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <p style={s.label}>Unidad</p>
+                    <select
+                      style={s.select}
+                      value={showNewUnit ? "__new__" : form.unitId}
+                      onChange={(e) => {
+                        if (e.target.value === "__new__") {
+                          setShowNewUnit(true);
+                        } else {
+                          setShowNewUnit(false);
+                          setForm((f) => ({ ...f, unitId: e.target.value }));
+                        }
+                      }}
+                    >
+                      <option value="">—</option>
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                      <option value="__new__">+ Crear unidad nueva...</option>
+                    </select>
+                  </div>
+                </div>
+                {showNewUnit && (
+                  <div style={s.inlineAdd}>
+                    <input
+                      style={s.inlineInput}
+                      placeholder="Ej: kg, libra, caja..."
+                      value={newUnitName}
+                      onChange={(e) => setNewUnitName(e.target.value)}
+                    />
+                    <button style={s.inlineBtn} onClick={addUnit}>
+                      Agregar
+                    </button>
+                  </div>
+                )}
+
                 <p style={s.label}>Nota adicional (opcional)</p>
                 <input
                   style={s.input}
-                  placeholder="Ej: 2 unidades, marca X..."
+                  placeholder="Ej: marca, proveedor..."
                   value={form.note}
                   onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
                 />
@@ -721,6 +859,7 @@ const s = {
   expenseName: { fontSize: 15, fontWeight: 500, color: c.ink, margin: "0 0 4px" },
   expenseMeta: { display: "flex", alignItems: "center", gap: 6 },
   catPill: { fontSize: 12, fontWeight: 500, padding: "2px 7px", borderRadius: 20 },
+  qtyPill: { fontSize: 12, fontWeight: 500, padding: "2px 7px", borderRadius: 20, backgroundColor: c.bgMuted, color: c.inkSoft },
   expenseDate: { fontSize: 12, color: c.inkFaint },
   expenseRight: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 },
   expenseAmount: { fontSize: 15, fontWeight: 600, color: c.ink, margin: 0 },
@@ -735,6 +874,7 @@ const s = {
   label: { fontSize: 14, fontWeight: 500, color: c.inkSoft, margin: "0 0 4px" },
   input: { width: "100%", border: `0.5px solid ${c.inkFaint}`, borderRadius: 8, padding: "10px 12px", fontSize: 16, color: c.ink, fontFamily: "'Plus Jakarta Sans', sans-serif", outline: "none", backgroundColor: c.bg, marginBottom: 12, boxSizing: "border-box" },
   select: { width: "100%", border: `0.5px solid ${c.inkFaint}`, borderRadius: 8, padding: "10px 12px", fontSize: 16, color: c.ink, fontFamily: "'Plus Jakarta Sans', sans-serif", backgroundColor: c.bg, marginBottom: 12, boxSizing: "border-box" },
+  row2: { display: "flex", gap: 10 },
   manageBtn: { fontSize: 14, fontWeight: 500, color: c.inkSoft, backgroundColor: c.bgMuted, border: `0.5px solid ${c.border}`, borderRadius: 20, padding: "6px 14px", cursor: "pointer", fontFamily: "'Plus Jakarta Sans', sans-serif" },
   manageList: { display: "flex", flexDirection: "column", gap: 6 },
   manageRow: { display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", backgroundColor: c.bgMuted, borderRadius: 8 },

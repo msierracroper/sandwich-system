@@ -300,7 +300,7 @@ export default function Reportes() {
       fetchAllPaginated((from, to) =>
         supabase
           .from("expenses")
-          .select("amount, category, description")
+          .select("amount, category, description, quantity, expense_items(name), measurement_units(name)")
           .gte("date", fromStr)
           .lte("date", toStr)
           .range(from, to),
@@ -396,12 +396,31 @@ export default function Reportes() {
     );
     const gastosPorCat = {};
     const gastosPorItem = {};
+    // Cantidad acumulada por insumo (solo si todos sus registros usan la
+    // misma unidad — mezclar kg con unidades no se puede sumar directo).
+    const gastosPorItemQty = {};
     for (const e of expensesData ?? []) {
       gastosPorCat[e.category] = (gastosPorCat[e.category] ?? 0) + e.amount;
+      // Agrupa por el insumo del catalogo (estable), no por el texto libre de
+      // la descripcion — dos compras del mismo insumo con una nota distinta
+      // ("1,2 kg" vs "1,2 kilos") antes quedaban como lineas separadas.
+      const label = e.expense_items?.name || e.description || "Sin descripcion";
       if (!gastosPorItem[e.category]) gastosPorItem[e.category] = {};
-      const label = e.description || "Sin descripcion";
       gastosPorItem[e.category][label] =
         (gastosPorItem[e.category][label] ?? 0) + e.amount;
+
+      if (e.quantity != null) {
+        if (!gastosPorItemQty[e.category]) gastosPorItemQty[e.category] = {};
+        const unitName = e.measurement_units?.name ?? "";
+        const bucket = gastosPorItemQty[e.category][label];
+        if (!bucket) {
+          gastosPorItemQty[e.category][label] = { qty: e.quantity, unit: unitName, mixed: false };
+        } else if (bucket.unit === unitName) {
+          bucket.qty += e.quantity;
+        } else {
+          bucket.mixed = true;
+        }
+      }
     }
 
     const utilidad = totalIngresos - totalGastos;
@@ -416,6 +435,7 @@ export default function Reportes() {
       totalGastos,
       gastosPorCat,
       gastosPorItem,
+      gastosPorItemQty,
       utilidad,
       periodo: statsTab,
       cashIngresos,
@@ -1354,12 +1374,23 @@ export default function Reportes() {
                           <div style={s.gastoItemList}>
                             {Object.entries(statsData.gastosPorItem[cat] ?? {})
                               .sort((a, b) => b[1] - a[1])
-                              .map(([item, itemAmount]) => (
-                                <div key={item} style={s.gastoItemRow}>
-                                  <span>{item}</span>
-                                  <span>{formatPrice(itemAmount)}</span>
-                                </div>
-                              ))}
+                              .map(([item, itemAmount]) => {
+                                const qty = statsData.gastosPorItemQty?.[cat]?.[item];
+                                return (
+                                  <div key={item} style={s.gastoItemRow}>
+                                    <span>
+                                      {item}
+                                      {qty && !qty.mixed && (
+                                        <span style={{ color: c.inkFaint }}>
+                                          {" "}
+                                          · {qty.qty.toLocaleString("es-CO")} {qty.unit}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span>{formatPrice(itemAmount)}</span>
+                                  </div>
+                                );
+                              })}
                           </div>
                         </div>
                       ),
