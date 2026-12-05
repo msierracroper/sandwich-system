@@ -20,7 +20,7 @@ const STATION_BADGE = {
   caliente: { label: 'Caliente', bg: c.warnSoft, color: c.warn },
 }
 
-const EMPTY_FORM = { name: '', category: 'sandwich', station: 'caliente', price: '', active: true }
+const EMPTY_FORM = { name: '', category: 'sandwich', station: 'caliente', price: '', active: true, bread_units: '1' }
 
 export default function Productos() {
   const navigate = useNavigate()
@@ -67,7 +67,14 @@ export default function Productos() {
   }
 
   function openEdit(p) {
-    setForm({ name: p.name, category: p.category, station: p.station, price: String(p.price), active: p.active })
+    setForm({
+      name: p.name,
+      category: p.category,
+      station: p.station,
+      price: String(p.price),
+      active: p.active,
+      bread_units: p.bread_units != null ? String(p.bread_units) : '1',
+    })
     setEditingId(p.id)
     setError('')
     setShowForm(true)
@@ -96,6 +103,7 @@ export default function Productos() {
       station:  form.station,
       price:    Number(form.price),
       active:   form.active,
+      bread_units: form.category === 'sandwich' ? Number(form.bread_units || 1) : null,
     }
 
     try {
@@ -244,6 +252,34 @@ export default function Productos() {
                   </div>
                 ))}
               </div>
+
+              {form.category === 'sandwich' && (
+                <>
+                  <p style={s.label}>Tamaño (para Producción estimada)</p>
+                  <div style={s.stationRow}>
+                    {[
+                      { val: '1', label: 'Completo', sub: '30cm · 1 pan' },
+                      { val: '0.5', label: 'Medio', sub: '15cm · ½ pan' },
+                    ].map(opt => (
+                      <div
+                        key={opt.val}
+                        style={{
+                          ...s.stationOpt,
+                          backgroundColor: form.bread_units === opt.val ? c.accentSoft : '#FFF',
+                          borderColor:     form.bread_units === opt.val ? c.accent : c.border,
+                          borderWidth:     form.bread_units === opt.val ? 1.5 : 0.5,
+                        }}
+                        onClick={() => setForm(f => ({ ...f, bread_units: opt.val }))}
+                      >
+                        <p style={{ fontSize: 15, fontWeight: 500, margin: '0 0 2px', color: form.bread_units === opt.val ? c.accent : c.ink }}>
+                          {opt.label}
+                        </p>
+                        <p style={{ fontSize: 13, color: c.inkFaint, margin: 0 }}>{opt.sub}</p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
 
               <div style={s.activeRow}>
                 <span style={s.activeLabel}>Producto activo</span>

@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import AdminHome from "./pages/admin/AdminHome";
 import TomadorHome from "./pages/tomador/TomadorHome";
 import PreparadorHome from "./pages/preparador/PreparadorHome";
+import ProduccionEstimada from "./pages/preparador/ProduccionEstimada";
 import DomiciliarioHome from "./pages/domiciliario/DomiciliarioHome";
 import NuevoPedido from "./pages/tomador/NuevoPedido";
 import PedidoActivo from "./pages/tomador/PedidoActivo";
@@ -160,6 +161,15 @@ export default function App() {
             element={
               <PrivateRoute roles={["preparador"]}>
                 <PreparadorHome />
+              </PrivateRoute>
+            }
+          />
+
+          <Route
+            path="/preparador/estimado"
+            element={
+              <PrivateRoute roles={["preparador"]}>
+                <ProduccionEstimada />
               </PrivateRoute>
             }
           />

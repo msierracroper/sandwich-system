@@ -1,6 +1,7 @@
 // ARCHIVO: src/pages/preparador/PreparadorHome.jsx
 
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../context/useAuth";
 import { theme } from "../../theme";
@@ -290,6 +291,7 @@ function StationColumn({ station, tickets, onUpdate, wide }) {
 const VIEW_MODE_KEY = "preparador_view_mode";
 
 export default function PreparadorHome() {
+  const navigate = useNavigate();
   const { signOut } = useAuth();
   const [tickets, setTickets] = useState({ frio: [], caliente: [] });
   const [loading, setLoading] = useState(true);
@@ -528,6 +530,9 @@ export default function PreparadorHome() {
               </button>
             ))}
           </div>
+          <button style={s.estimadoBtn} onClick={() => navigate("/preparador/estimado")}>
+            📦 Producción estimada
+          </button>
           <button style={s.logoutBtn} onClick={signOut}>
             Salir
           </button>
@@ -633,6 +638,18 @@ const s = {
     padding: "7px 13px",
     cursor: "pointer",
     fontFamily: theme.font,
+  },
+  estimadoBtn: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: c.accentDark,
+    background: c.accentSoft,
+    border: `1px solid ${c.accentBorder}`,
+    borderRadius: 8,
+    padding: "7px 13px",
+    cursor: "pointer",
+    fontFamily: theme.font,
+    whiteSpace: "nowrap",
   },
   splitScreen: {
     display: "grid",
