@@ -54,6 +54,8 @@ export default function NuevoPedido() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState("items"); // 'items' | 'resumen'
+  const [customerSuggestions, setCustomerSuggestions] = useState([]);
+  const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
 
   async function loadProducts() {
     const { data } = await supabase
@@ -70,6 +72,47 @@ export default function NuevoPedido() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadProducts();
   }, []);
+
+  // Busca coincidencias de clientes anteriores a medida que se escribe el
+  // nombre, para no tener que volver a escribir telefono y direccion cada
+  // vez que pide el mismo cliente — con un pequeño debounce para no
+  // disparar una consulta por cada tecla.
+  useEffect(() => {
+    if (tipo !== "domicilio" || customerName.trim().length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCustomerSuggestions([]);
+      return;
+    }
+    const timeout = setTimeout(async () => {
+      const { data } = await supabase
+        .from("orders")
+        .select("customer_name, customer_phone, address, created_at")
+        .eq("type", "domicilio")
+        .ilike("customer_name", `%${customerName.trim()}%`)
+        .order("created_at", { ascending: false })
+        .limit(20);
+
+      const seen = new Set();
+      const unique = [];
+      for (const row of data ?? []) {
+        const key = row.customer_name?.trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        unique.push(row);
+        if (unique.length >= 5) break;
+      }
+      setCustomerSuggestions(unique);
+    }, 300);
+    return () => clearTimeout(timeout);
+  }, [customerName, tipo]);
+
+  function pickCustomerSuggestion(s) {
+    setCustomerName(s.customer_name ?? "");
+    setCustomerPhone(s.customer_phone ?? "");
+    setAddress(s.address ?? "");
+    setCustomerSuggestions([]);
+    setShowCustomerSuggestions(false);
+  }
 
   function filteredProducts() {
     return products.filter((p) => p.category === categoria);
@@ -373,17 +416,48 @@ export default function NuevoPedido() {
           {/* Datos de domicilio — solo domicilio */}
           {tipo === "domicilio" && (
             <>
+              <div style={s.autocompleteWrap}>
+                <input
+                  style={s.textarea}
+                  placeholder="Nombre del cliente..."
+                  value={customerName}
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    setShowCustomerSuggestions(true);
+                  }}
+                  onFocus={() => setShowCustomerSuggestions(true)}
+                  onBlur={() => setShowCustomerSuggestions(false)}
+                />
+                {showCustomerSuggestions && customerSuggestions.length > 0 && (
+                  <div style={s.suggestionBox}>
+                    {customerSuggestions.map((sugg, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          ...s.suggestionRow,
+                          borderBottom:
+                            i === customerSuggestions.length - 1 ? "none" : s.suggestionRow.borderBottom,
+                        }}
+                        // onMouseDown (no onClick) para que se dispare antes
+                        // del onBlur del input y no se cierre la lista primero
+                        onMouseDown={() => pickCustomerSuggestion(sugg)}
+                      >
+                        <p style={s.suggestionName}>{sugg.customer_name}</p>
+                        {(sugg.address || sugg.customer_phone) && (
+                          <p style={s.suggestionMeta}>
+                            {[sugg.address, sugg.customer_phone].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input
                 style={s.textarea}
                 placeholder="Direccion de entrega..."
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-              />
-              <input
-                style={s.textarea}
-                placeholder="Nombre del cliente..."
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
               />
               <input
                 style={s.textarea}
@@ -752,6 +826,27 @@ const s = {
     marginBottom: 12,
     boxSizing: "border-box",
   },
+  autocompleteWrap: { position: "relative" },
+  suggestionBox: {
+    position: "absolute",
+    top: "100%",
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    marginTop: -6,
+    backgroundColor: c.surface,
+    border: `1px solid ${c.border}`,
+    borderRadius: 10,
+    boxShadow: theme.shadow,
+    overflow: "hidden",
+  },
+  suggestionRow: {
+    padding: "10px 13px",
+    borderBottom: `1px solid ${c.border}`,
+    cursor: "pointer",
+  },
+  suggestionName: { fontSize: 14, fontWeight: 700, color: c.ink, margin: "0 0 2px" },
+  suggestionMeta: { fontSize: 12, color: c.inkSoft, margin: 0 },
   emptyTxt: {
     fontSize: 15,
     color: c.inkFaint,
