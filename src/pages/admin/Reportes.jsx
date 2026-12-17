@@ -987,6 +987,12 @@ export default function Reportes() {
                 <div style={s.closedBox}>
                   <p style={s.closedTxt}>✓ Día cerrado correctamente</p>
                   <p style={s.closedSub}>El resumen fue guardado.</p>
+                  <button
+                    style={s.btnRecalcular}
+                    onClick={() => setShowConfirm(true)}
+                  >
+                    ↻ Recalcular y volver a cerrar
+                  </button>
                 </div>
               ) : (
                 <button
@@ -1947,15 +1953,20 @@ export default function Reportes() {
         <div style={s.overlay} onClick={() => setShowConfirm(false)}>
           <div style={s.modal} onClick={(e) => e.stopPropagation()}>
             <div style={s.modalHeader}>
-              <p style={s.modalTitle}>Confirmar cierre del día</p>
+              <p style={s.modalTitle}>
+                {dayAlreadyClosed
+                  ? "Recalcular resumen del día"
+                  : "Confirmar cierre del día"}
+              </p>
               <button style={s.closeBtn} onClick={() => setShowConfirm(false)}>
                 ✕
               </button>
             </div>
             <div style={s.modalBody}>
               <p style={s.modalDesc}>
-                Se guardará el resumen del día. Esta acción no se puede
-                deshacer.
+                {dayAlreadyClosed
+                  ? "Este día ya estaba cerrado. Esto reemplaza el resumen guardado con los totales actuales (útil si faltaban pedidos por cerrar)."
+                  : "Se guardará el resumen del día. Esta acción no se puede deshacer."}
               </p>
               <div style={s.confirmBox}>
                 <div style={s.confirmRow}>
@@ -1981,7 +1992,11 @@ export default function Reportes() {
                 disabled={closing}
                 onClick={cerrarDia}
               >
-                {closing ? "Cerrando..." : "Confirmar y cerrar día"}
+                {closing
+                  ? "Guardando..."
+                  : dayAlreadyClosed
+                    ? "Recalcular y guardar"
+                    : "Confirmar y cerrar día"}
               </button>
               <button style={s.btnGhost} onClick={() => setShowConfirm(false)}>
                 ← Volver sin cerrar
@@ -2231,6 +2246,19 @@ const s = {
     margin: "0 0 4px",
   },
   closedSub: { fontSize: 13, color: c.success, margin: 0, lineHeight: 1.5 },
+  btnRecalcular: {
+    marginTop: 10,
+    width: "100%",
+    padding: "8px 12px",
+    backgroundColor: "#FFF",
+    color: c.success,
+    border: `0.5px solid ${c.success}`,
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 500,
+    fontFamily: "'Plus Jakarta Sans', sans-serif",
+    cursor: "pointer",
+  },
   histTabs: { display: "flex", gap: 8, marginBottom: 12 },
   histTab: {
     flex: 1,

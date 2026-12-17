@@ -42,6 +42,10 @@ const CATEGORIAS = [
 
 export default function Pedidos() {
   const navigate = useNavigate();
+  const todayStr = new Date().toLocaleDateString("en-CA", {
+    timeZone: "America/Bogota",
+  });
+  const [viewDate, setViewDate] = useState(todayStr);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null); // pedido seleccionado
@@ -68,19 +72,30 @@ export default function Pedidos() {
 
   async function loadOrders() {
     setLoading(true);
-    const today = new Date().toLocaleDateString("en-CA", {
-      timeZone: "America/Bogota",
-    });
     const { data } = await supabase
       .from("orders")
       .select(
         "*, tables(name), users!orders_user_id_fkey(name), domiciliario:users!orders_delivered_by_fkey(name)",
       )
-      .gte("created_at", today + "T00:00:00")
-      .lte("created_at", today + "T23:59:59")
+      .gte("created_at", viewDate + "T00:00:00")
+      .lte("created_at", viewDate + "T23:59:59")
       .order("created_at", { ascending: false });
     setOrders(data ?? []);
     setLoading(false);
+  }
+
+  function changeViewDate(d) {
+    setViewDate(d);
+    setSelected(null);
+    setItems([]);
+  }
+
+  function formatDate(dateStr) {
+    return new Date(dateStr + "T12:00:00").toLocaleDateString("es-CO", {
+      weekday: "long",
+      day: "numeric",
+      month: "short",
+    });
   }
 
   async function loadOrderItems(orderId) {
@@ -144,7 +159,7 @@ export default function Pedidos() {
   // eslint-disable-next-line
   useEffect(() => {
     loadOrders();
-  }, []);
+  }, [viewDate]);
 
   function selectOrder(order) {
     setSelected(order);
@@ -420,10 +435,13 @@ export default function Pedidos() {
           </button>
           <div>
             <p style={s.title}>Control de pedidos</p>
-            <p style={s.sub}>{orders.length} pedidos hoy</p>
+            <p style={s.sub}>
+              {orders.length} pedidos ·{" "}
+              {viewDate === todayStr ? "hoy" : formatDate(viewDate)}
+            </p>
           </div>
         </div>
-        <button style={s.refreshBtn} onClick={loadOrders}>
+        <button style={s.refreshBtn} onClick={() => loadOrders()}>
           ↻ Actualizar
         </button>
       </div>
@@ -431,6 +449,27 @@ export default function Pedidos() {
       <div style={s.layout}>
         {/* ── LISTA DE PEDIDOS ── */}
         <div style={s.leftPanel}>
+          {/* Selector de fecha — para corregir pedidos de dias anteriores
+              que se quedaron sin cerrar (ej: un domicilio entregado al que
+              nunca se le dio "Cerrar pedido"). */}
+          <div style={s.dateBar}>
+            <input
+              type="date"
+              style={s.dateInput}
+              value={viewDate}
+              max={todayStr}
+              onChange={(e) => changeViewDate(e.target.value)}
+            />
+            {viewDate !== todayStr && (
+              <button
+                style={s.backToTodayBtn}
+                onClick={() => changeViewDate(todayStr)}
+              >
+                ‹ Volver a hoy
+              </button>
+            )}
+          </div>
+
           {/* Filtro por estado */}
           <div style={s.filterRow}>
             {[
@@ -1123,6 +1162,34 @@ const s = {
     flexDirection: "column",
   },
   rightPanel: { overflow: "auto", padding: 16 },
+  dateBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "8px 10px",
+    borderBottom: `0.5px solid ${c.border}`,
+    flexShrink: 0,
+  },
+  dateInput: {
+    fontSize: 13,
+    color: c.inkSoft,
+    border: `0.5px solid ${c.border}`,
+    borderRadius: 8,
+    padding: "5px 8px",
+    fontFamily: "'Plus Jakarta Sans', sans-serif",
+    backgroundColor: "#FFF",
+  },
+  backToTodayBtn: {
+    fontSize: 13,
+    fontWeight: 500,
+    color: c.accent,
+    background: "none",
+    border: `0.5px solid ${c.accentBorder}`,
+    borderRadius: 20,
+    padding: "4px 10px",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  },
   filterRow: {
     display: "flex",
     gap: 4,
