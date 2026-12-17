@@ -771,6 +771,16 @@ export default function Reportes() {
       {/* ── TAB HOY ── */}
       {tab === "hoy" && (
         <div style={s.body}>
+          <div style={s.dateBarHoy}>
+            <input
+              type="date"
+              style={s.dateInput}
+              value={viewDate}
+              max={todayStr}
+              onChange={(e) => setViewDate(e.target.value)}
+            />
+          </div>
+
           {viewDate !== todayStr && (
             <div style={s.viewingPastBox}>
               <span style={s.viewingPastTxt}>
@@ -1063,7 +1073,14 @@ export default function Reportes() {
               </div>
               <div style={s.divider} />
               {history.map((day) => (
-                <div key={day.id} style={s.histRow}>
+                <div
+                  key={day.id}
+                  style={s.histRow}
+                  onClick={() => {
+                    setViewDate(day.date);
+                    setTab("hoy");
+                  }}
+                >
                   <div>
                     <p style={s.histDate}>{formatDate(day.date)}</p>
                     <p style={s.histMeta}>
@@ -2066,6 +2083,7 @@ const s = {
   },
   body: { padding: 16 },
   loadTxt: { fontSize: 15, color: c.inkFaint, textAlign: "center", padding: 20 },
+  dateBarHoy: { marginBottom: 10 },
   viewingPastBox: {
     display: "flex",
     alignItems: "center",
