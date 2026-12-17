@@ -390,8 +390,16 @@ export default function Pedidos() {
       )
         return;
     }
+    // Si se esta cerrando un pedido mientras se navega un dia pasado (ej:
+    // un domicilio que quedo atascado en "entregado"), closed_at debe caer
+    // en ESE dia, no en el momento actual — si no, la venta se corre al dia
+    // en que se hizo la correccion y desaparece del dia real en Reportes.
     const closedAt =
-      newStatus === "cerrado" ? new Date().toISOString() : order.closed_at;
+      newStatus !== "cerrado"
+        ? order.closed_at
+        : viewDate === todayStr
+          ? new Date().toISOString()
+          : new Date(`${viewDate}T12:00:00-05:00`).toISOString();
     await supabase
       .from("orders")
       .update({ status: newStatus, closed_at: closedAt })
