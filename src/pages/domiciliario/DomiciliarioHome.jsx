@@ -73,15 +73,21 @@ function DeliveryCard({ order, onUpdate }) {
 
   async function marcarEntregado() {
     setSaving(true);
+    // Si el cliente ya habia pagado antes de salir a reparto, el metodo y
+    // los montos ya quedaron bien guardados desde que el tomador lo marco
+    // como pagado — no se vuelven a pedir ni se sobreescriben aqui.
+    const payload = order.prepaid
+      ? { status: "entregado", delivered_by: profile.id }
+      : {
+          status: "entregado",
+          delivered_by: profile.id,
+          payment_method: confirmedMethod,
+          cash_amount: confirmedMethod === "mixto" ? mixedCashNum() : null,
+          transfer_amount: confirmedMethod === "mixto" ? mixedTransferNum() : null,
+        };
     const { error } = await supabase
       .from("orders")
-      .update({
-        status: "entregado",
-        delivered_by: profile.id,
-        payment_method: confirmedMethod,
-        cash_amount: confirmedMethod === "mixto" ? mixedCashNum() : null,
-        transfer_amount: confirmedMethod === "mixto" ? mixedTransferNum() : null,
-      })
+      .update(payload)
       .eq("id", order.id);
     if (error) {
       alert("Error al marcar como entregado");
@@ -123,70 +129,88 @@ function DeliveryCard({ order, onUpdate }) {
         </div>
       )}
 
-      <p style={s.paymentLabel}>
-        ¿Cómo pagó el cliente?
-        {order.payment_method && (
-          <span style={s.paymentHint}>
-            {" "}
-            (se registró como{" "}
-            {order.payment_method === "efectivo" ? "efectivo" : "transferencia"})
-          </span>
-        )}
-      </p>
-      <div style={s.paymentRow}>
-        <button
-          style={{
-            ...s.paymentBtn,
-            backgroundColor: confirmedMethod === "efectivo" ? c.warnSoft : c.surface,
-            borderColor: confirmedMethod === "efectivo" ? c.warn : c.border,
-            color: confirmedMethod === "efectivo" ? c.warn : c.inkSoft,
-          }}
-          onClick={() => setConfirmedMethod("efectivo")}
-        >
-          <CashIcon /> Efectivo
-        </button>
-        <button
-          style={{
-            ...s.paymentBtn,
-            backgroundColor:
-              confirmedMethod === "transferencia" ? c.successSoft : c.surface,
-            borderColor: confirmedMethod === "transferencia" ? c.success : c.border,
-            color: confirmedMethod === "transferencia" ? c.success : c.inkSoft,
-          }}
-          onClick={() => setConfirmedMethod("transferencia")}
-        >
-          ⇄ Transferencia
-        </button>
-        <button
-          style={{
-            ...s.paymentBtn,
-            backgroundColor: confirmedMethod === "mixto" ? c.indigoSoft : c.surface,
-            borderColor: confirmedMethod === "mixto" ? c.indigo : c.border,
-            color: confirmedMethod === "mixto" ? c.indigo : c.inkSoft,
-          }}
-          onClick={() => setConfirmedMethod("mixto")}
-        >
-          ⇄ Mixto
-        </button>
-      </div>
-
-      {confirmedMethod === "mixto" && (
-        <div style={s.mixedBox}>
-          <input
-            style={s.mixedInput}
-            type="number"
-            placeholder="Monto en efectivo: $0"
-            value={mixedCash}
-            onChange={(e) => setMixedCash(e.target.value)}
-          />
-          {mixedCashNum() > order.total ? (
-            <p style={s.mixedWarn}>El efectivo no puede ser mayor al total</p>
-          ) : (
-            <p style={s.mixedHint}>
-              Transferencia: {formatPrice(mixedTransferNum())}
+      {order.prepaid ? (
+        <div style={s.paidBanner}>
+          <span style={s.paidBannerIcon}>✓</span>
+          <div>
+            <p style={s.paidBannerTitle}>YA ESTÁ PAGADO</p>
+            <p style={s.paidBannerSub}>
+              {order.payment_method === "mixto"
+                ? `Mixto — efectivo ${formatPrice(order.cash_amount)} / transferencia ${formatPrice(order.transfer_amount)}`
+                : order.payment_method === "transferencia"
+                  ? "Pagado por transferencia"
+                  : "Pagado en efectivo"}
             </p>
-          )}
+          </div>
         </div>
+      ) : (
+        <>
+          <p style={s.paymentLabel}>
+            ¿Cómo pagó el cliente?
+            {order.payment_method && (
+              <span style={s.paymentHint}>
+                {" "}
+                (se registró como{" "}
+                {order.payment_method === "efectivo" ? "efectivo" : "transferencia"})
+              </span>
+            )}
+          </p>
+          <div style={s.paymentRow}>
+            <button
+              style={{
+                ...s.paymentBtn,
+                backgroundColor: confirmedMethod === "efectivo" ? c.warnSoft : c.surface,
+                borderColor: confirmedMethod === "efectivo" ? c.warn : c.border,
+                color: confirmedMethod === "efectivo" ? c.warn : c.inkSoft,
+              }}
+              onClick={() => setConfirmedMethod("efectivo")}
+            >
+              <CashIcon /> Efectivo
+            </button>
+            <button
+              style={{
+                ...s.paymentBtn,
+                backgroundColor:
+                  confirmedMethod === "transferencia" ? c.successSoft : c.surface,
+                borderColor: confirmedMethod === "transferencia" ? c.success : c.border,
+                color: confirmedMethod === "transferencia" ? c.success : c.inkSoft,
+              }}
+              onClick={() => setConfirmedMethod("transferencia")}
+            >
+              ⇄ Transferencia
+            </button>
+            <button
+              style={{
+                ...s.paymentBtn,
+                backgroundColor: confirmedMethod === "mixto" ? c.indigoSoft : c.surface,
+                borderColor: confirmedMethod === "mixto" ? c.indigo : c.border,
+                color: confirmedMethod === "mixto" ? c.indigo : c.inkSoft,
+              }}
+              onClick={() => setConfirmedMethod("mixto")}
+            >
+              ⇄ Mixto
+            </button>
+          </div>
+
+          {confirmedMethod === "mixto" && (
+            <div style={s.mixedBox}>
+              <input
+                style={s.mixedInput}
+                type="number"
+                placeholder="Monto en efectivo: $0"
+                value={mixedCash}
+                onChange={(e) => setMixedCash(e.target.value)}
+              />
+              {mixedCashNum() > order.total ? (
+                <p style={s.mixedWarn}>El efectivo no puede ser mayor al total</p>
+              ) : (
+                <p style={s.mixedHint}>
+                  Transferencia: {formatPrice(mixedTransferNum())}
+                </p>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       <div style={s.ticketItems}>
@@ -264,7 +288,7 @@ export default function DomiciliarioHome() {
       .from("orders")
       .select(
         `
-        id, address, customer_name, customer_phone, payment_method, note, total, created_at,
+        id, address, customer_name, customer_phone, payment_method, prepaid, cash_amount, transfer_amount, note, total, created_at,
         order_items(id, quantity, products(name))
       `,
       )
@@ -436,6 +460,36 @@ const s = {
     color: c.accent,
     textDecoration: "none",
   },
+  paidBanner: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: c.success,
+    borderRadius: 10,
+    padding: "12px 14px",
+    marginBottom: 10,
+  },
+  paidBannerIcon: {
+    fontSize: 24,
+    fontWeight: 700,
+    color: "#FFFFFF",
+    backgroundColor: "rgba(255,255,255,0.25)",
+    borderRadius: "50%",
+    width: 34,
+    height: 34,
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  paidBannerTitle: {
+    fontSize: 17,
+    fontWeight: 800,
+    color: "#FFFFFF",
+    margin: "0 0 2px",
+    letterSpacing: 0.3,
+  },
+  paidBannerSub: { fontSize: 13, fontWeight: 600, color: "#FFFFFF", margin: 0 },
   paymentLabel: {
     fontSize: 13,
     fontWeight: 600,
