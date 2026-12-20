@@ -65,6 +65,7 @@ export default function Reportes() {
   const [fechaHasta, setFechaHasta] = useState("");
   const [statsDesde, setStatsDesde] = useState("");
   const [statsHasta, setStatsHasta] = useState("");
+  const [statsCat, setStatsCat] = useState("todas");
   const [missingDays, setMissingDays] = useState([]);
   const [loadingMissing, setLoadingMissing] = useState(false);
   const [domTab, setDomTab] = useState("semana");
@@ -682,7 +683,11 @@ export default function Reportes() {
   };
 
   const maxQty = topProducts[0]?.qty ?? 1;
-  const maxRankQty = statsData?.ranking[0]?.qty ?? 1;
+  const filteredRanking =
+    statsCat === "todas"
+      ? (statsData?.ranking ?? [])
+      : (statsData?.ranking ?? []).filter((p) => p.category === statsCat);
+  const maxRankQty = filteredRanking[0]?.qty ?? 1;
   const maxHourlyToday = Math.max(...(stats?.hourly?.map((h) => h.total) ?? [1]), 1);
   const maxHourlyStats = Math.max(
     ...(statsData?.hourly?.map((h) => h.total) ?? [1]),
@@ -1504,6 +1509,31 @@ export default function Reportes() {
               {/* Ranking productos */}
               <div style={s.divider} />
               <p style={s.sectionLabel}>Ranking de productos</p>
+              <div style={{ ...s.histTabs, marginBottom: 10 }}>
+                {[["todas", "Todas"], ...Object.entries(CAT_LABEL)].map(
+                  ([val, lbl]) => (
+                    <button
+                      key={val}
+                      style={{
+                        ...s.histTab,
+                        backgroundColor:
+                          statsCat === val ? c.accentSoft : "#FFF",
+                        borderColor: statsCat === val ? c.accent : c.border,
+                        color: statsCat === val ? c.accent : c.inkSoft,
+                        fontWeight: statsCat === val ? 600 : 400,
+                      }}
+                      onClick={() => setStatsCat(val)}
+                    >
+                      {lbl}
+                    </button>
+                  ),
+                )}
+              </div>
+              {filteredRanking.length === 0 ? (
+                <p style={{ ...s.loadTxt, marginBottom: 12 }}>
+                  No hay ventas de esta categoría en este período
+                </p>
+              ) : (
               <div
                 style={{
                   display: "flex",
@@ -1512,7 +1542,7 @@ export default function Reportes() {
                   marginBottom: 12,
                 }}
               >
-                {statsData.ranking.map((p, i) => (
+                {filteredRanking.map((p, i) => (
                   <div key={p.name} style={s.statProdRow}>
                     <div style={s.statProdTop}>
                       <div
@@ -1555,10 +1585,14 @@ export default function Reportes() {
                   </div>
                 ))}
               </div>
+              )}
 
               {/* Tabla completa */}
               <div style={s.divider} />
-              <p style={s.sectionLabel}>Tabla completa</p>
+              <p style={s.sectionLabel}>
+                Tabla completa
+                {statsCat !== "todas" && ` — ${CAT_LABEL[statsCat] ?? statsCat}`}
+              </p>
               <div style={s.tabla}>
                 <div style={s.tablaHeader}>
                   <span style={{ flex: 1 }}>Producto</span>
@@ -1567,7 +1601,7 @@ export default function Reportes() {
                     Ingresos
                   </span>
                 </div>
-                {statsData.ranking.map((p) => (
+                {filteredRanking.map((p) => (
                   <div key={p.name} style={s.tablaRow}>
                     <span style={{ flex: 1, fontSize: 14, color: c.ink }}>
                       {p.name}
