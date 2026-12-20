@@ -33,6 +33,7 @@ const OTHER_STATUS_COLOR = {
   abierto: { bg: c.successSoft, color: c.success, label: "abierto" },
   en_preparacion: { bg: c.warnSoft, color: c.warn, label: "preparando" },
   listo: { bg: c.successSoft, color: c.success, label: "listo" },
+  en_reparto: { bg: c.indigoSoft, color: c.indigo, label: "en reparto" },
   entregado: { bg: c.infoSoft, color: c.info, label: "entregado · falta cerrar" },
 };
 
@@ -72,7 +73,7 @@ export default function TomadorHome() {
         supabase
           .from("orders")
           .select("*, tables(name)")
-          .in("status", ["abierto", "en_preparacion", "listo", "entregado"]),
+          .in("status", ["abierto", "en_preparacion", "listo", "en_reparto", "entregado"]),
         supabase
           .from("cash_sessions")
           .select("id")
@@ -98,7 +99,7 @@ export default function TomadorHome() {
           event: "*",
           schema: "public",
           table: "orders",
-          filter: "status=in.(abierto,en_preparacion,listo,entregado)",
+          filter: "status=in.(abierto,en_preparacion,listo,en_reparto,entregado)",
         },
         () => loadData(),
       )

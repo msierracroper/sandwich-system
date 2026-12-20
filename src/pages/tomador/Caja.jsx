@@ -3,7 +3,14 @@
 // Apertura y cierre de caja — fase de prueba, no es obligatorio. Un tomador
 // puede operar normalmente sin abrir caja; esta pantalla solo existe para
 // quien quiera llevar el control de con cuanto se empieza el dia, cuanto se
-// le da de base al domiciliario, y cuanto cierra en ventas y efectivo.
+// le da de base a cada domiciliario, y cuanto cierra en ventas y efectivo.
+//
+// Desde que puede haber varios domiciliarios al tiempo, cada uno tiene su
+// propia base y su propia diferencia (tabla cash_session_domiciliarios),
+// en vez de una sola base/diferencia global como antes. Las columnas viejas
+// domiciliario_* de cash_sessions se dejan de usar para sesiones nuevas,
+// pero no se borran — las sesiones cerradas antes de este cambio siguen
+// mostrando su bloque unico de antes (ver mas abajo).
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -44,20 +51,28 @@ export default function Caja() {
 
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);
+  const [domiciliarios, setDomiciliarios] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // apertura
+  // apertura — una entrada por domiciliario: { included, base, note }
   const [openingCash, setOpeningCash] = useState("");
-  const [domiciliarioBase, setDomiciliarioBase] = useState("");
-  const [domiciliarioNote, setDomiciliarioNote] = useState("");
   const [openingNote, setOpeningNote] = useState("");
+  const [aperturaEntries, setAperturaEntries] = useState({});
+
+  // agregar domiciliario a una sesion ya abierta (ej: alguien que entra a
+  // mitad de turno a ayudar)
+  const [showAddDom, setShowAddDom] = useState(false);
+  const [addDomId, setAddDomId] = useState("");
+  const [addDomBase, setAddDomBase] = useState("");
+  const [addDomNote, setAddDomNote] = useState("");
+  const [addingDom, setAddingDom] = useState(false);
 
   // cierre
   const [showClosing, setShowClosing] = useState(false);
   const [loadingSales, setLoadingSales] = useState(false);
   const [sales, setSales] = useState(null);
-  const [domiciliarioReturned, setDomiciliarioReturned] = useState("");
+  const [domReturned, setDomReturned] = useState({}); // { [domiciliario_id]: string }
   const [countedCash, setCountedCash] = useState("");
   const [closingNote, setClosingNote] = useState("");
 
@@ -70,12 +85,32 @@ export default function Caja() {
   const [gastoError, setGastoError] = useState("");
   const gastosCajaTotal = gastosCaja.reduce((a, g) => a + (g.amount ?? 0), 0);
 
+  function num(v) {
+    return parseInt(String(v).replace(/\D/g, ""), 10) || 0;
+  }
+
+  function entryFor(domId) {
+    return aperturaEntries[domId] ?? { included: false, base: "", note: "" };
+  }
+  function updateEntry(domId, patch) {
+    setAperturaEntries((prev) => ({ ...prev, [domId]: { ...entryFor(domId), ...patch } }));
+  }
+
+  async function loadDomiciliarios() {
+    const { data } = await supabase
+      .from("users")
+      .select("id, name")
+      .eq("role", "domiciliario")
+      .order("name");
+    setDomiciliarios(data ?? []);
+  }
+
   async function loadSession() {
     setLoading(true);
     const { data } = await supabase
       .from("cash_sessions")
       .select(
-        "*, opened_by_user:users!cash_sessions_opened_by_fkey(name), closed_by_user:users!cash_sessions_closed_by_fkey(name)",
+        "*, opened_by_user:users!cash_sessions_opened_by_fkey(name), closed_by_user:users!cash_sessions_closed_by_fkey(name), cash_session_domiciliarios(*, users(name))",
       )
       .eq("date", todayStr)
       .maybeSingle();
@@ -145,26 +180,25 @@ export default function Caja() {
   useEffect(() => {
     // eslint-disable-next-line
     loadSession();
+    loadDomiciliarios();
   }, []);
-
-  function num(v) {
-    return parseInt(String(v).replace(/\D/g, ""), 10) || 0;
-  }
 
   async function abrirCaja() {
     setError("");
     setSaving(true);
-    const { error: err } = await supabase.from("cash_sessions").insert({
-      date: todayStr,
-      status: "abierta",
-      opened_by: profile.id,
-      opening_cash: num(openingCash),
-      domiciliario_base: num(domiciliarioBase),
-      domiciliario_note: domiciliarioNote || null,
-      opening_note: openingNote || null,
-    });
-    setSaving(false);
+    const { data: inserted, error: err } = await supabase
+      .from("cash_sessions")
+      .insert({
+        date: todayStr,
+        status: "abierta",
+        opened_by: profile.id,
+        opening_cash: num(openingCash),
+        opening_note: openingNote || null,
+      })
+      .select()
+      .single();
     if (err) {
+      setSaving(false);
       setError(
         err.code === "23505"
           ? "Ya se abrió caja hoy — recarga la página."
@@ -172,20 +206,59 @@ export default function Caja() {
       );
       return;
     }
+    const included = Object.entries(aperturaEntries).filter(([, e]) => e.included);
+    if (included.length > 0) {
+      const rows = included.map(([domId, e]) => ({
+        session_id: inserted.id,
+        domiciliario_id: domId,
+        base: num(e.base),
+        note: e.note || null,
+      }));
+      await supabase.from("cash_session_domiciliarios").insert(rows);
+    }
+    setSaving(false);
+    await loadSession();
+  }
+
+  function availableDomiciliariosToAdd() {
+    const already = new Set(
+      (session?.cash_session_domiciliarios ?? []).map((r) => r.domiciliario_id),
+    );
+    return domiciliarios.filter((d) => !already.has(d.id));
+  }
+
+  async function agregarDomiciliario() {
+    if (!addDomId) return;
+    setAddingDom(true);
+    const { error: err } = await supabase.from("cash_session_domiciliarios").insert({
+      session_id: session.id,
+      domiciliario_id: addDomId,
+      base: num(addDomBase),
+      note: addDomNote || null,
+    });
+    setAddingDom(false);
+    if (err) {
+      alert("Error al agregar domiciliario");
+      return;
+    }
+    setShowAddDom(false);
+    setAddDomId("");
+    setAddDomBase("");
+    setAddDomNote("");
     await loadSession();
   }
 
   // Calcula las ventas cerradas de hoy (mismo criterio que Admin > Reportes):
   // efectivo + porcion en efectivo de pagos mixtos + lo mismo para pedidos
   // con cuenta dividida, que guardan su desglose en order_payments. Ademas
-  // separa cuanto de ese efectivo vino especificamente de domicilios, porque
-  // ese dinero el domiciliario lo devuelve completo (base + lo cobrado) y
-  // por eso NO se resta de la caja general — solo sale y vuelve.
+  // separa cuanto de ese efectivo vino especificamente de domicilios (en
+  // total y por domiciliario), porque esa plata no pasa por la caja: cada
+  // domiciliario la devuelve directamente.
   async function loadVentasHoy() {
     setLoadingSales(true);
     const { data: ordersData } = await supabase
       .from("orders")
-      .select("id, total, payment_method, cash_amount, transfer_amount, type")
+      .select("id, total, payment_method, cash_amount, transfer_amount, type, delivered_by")
       .eq("status", "cerrado")
       .gte("closed_at", todayStr + "T00:00:00")
       .lte("closed_at", todayStr + "T23:59:59");
@@ -239,16 +312,35 @@ export default function Caja() {
     );
     const domicilioCash = cashOf(domicilioOrders, domicilioPayments);
 
-    const result = { total, cash, transfer, count: orders.length, domicilioCash };
+    // Por domiciliario — solo tiene sentido para los que estan en la sesion
+    // de hoy (a los que no se les abrio una base no se les puede pedir que
+    // "devuelvan" nada, aunque su plata si sigue descontada arriba).
+    const perDom = {};
+    for (const row of session?.cash_session_domiciliarios ?? []) {
+      const domOrders = domicilioOrders.filter(
+        (o) => o.delivered_by === row.domiciliario_id,
+      );
+      const domIds = new Set(domOrders.map((o) => o.id));
+      const domPayments = domicilioPayments.filter((p) => domIds.has(p.order_id));
+      perDom[row.domiciliario_id] = cashOf(domOrders, domPayments);
+    }
+
+    const result = { total, cash, transfer, count: orders.length, domicilioCash, perDom };
     setSales(result);
     setLoadingSales(false);
-    // Sugerencia de cuanto deberia devolver el domiciliario — editable, por
-    // si en la practica devolvio algo distinto.
-    if (session && domiciliarioReturned === "") {
-      setDomiciliarioReturned(
-        String((session.domiciliario_base ?? 0) + result.domicilioCash),
-      );
-    }
+    // Sugerencia de cuanto deberia devolver cada domiciliario — editable,
+    // por si en la practica devolvio algo distinto.
+    setDomReturned((prev) => {
+      const next = { ...prev };
+      for (const row of session?.cash_session_domiciliarios ?? []) {
+        if (next[row.domiciliario_id] === undefined || next[row.domiciliario_id] === "") {
+          next[row.domiciliario_id] = String(
+            (row.base ?? 0) + (perDom[row.domiciliario_id] ?? 0),
+          );
+        }
+      }
+      return next;
+    });
     return result;
   }
 
@@ -257,27 +349,23 @@ export default function Caja() {
     if (!sales) await loadVentasHoy();
   }
 
-  const domiciliarioShouldReturn =
-    session && sales
-      ? (session.domiciliario_base ?? 0) + sales.domicilioCash
-      : 0;
-  const domiciliarioDiff =
-    domiciliarioReturned !== "" ? num(domiciliarioReturned) - domiciliarioShouldReturn : null;
+  const sessionDomRows = session?.cash_session_domiciliarios ?? [];
+  const totalBases = sessionDomRows.reduce((a, r) => a + (r.base ?? 0), 0);
+  const totalReturned = sessionDomRows.reduce(
+    (a, r) => a + (domReturned[r.domiciliario_id] !== undefined ? num(domReturned[r.domiciliario_id]) : 0),
+    0,
+  );
 
   // La base SI se resta — ese dinero salio fisicamente de la caja apenas se
-  // le entrego al domiciliario. Se vuelve a sumar solo cuando realmente lo
-  // devuelve (campo "devuelto"), que puede ser $0 si todavia no ha vuelto,
-  // parcial si le falto, o el esperado si devolvio todo. Por eso ya no se
-  // puede "simplificar" cancelando base contra devuelto: hay que restar la
-  // una y sumar la otra por separado, para que el momento en que aun no ha
-  // devuelto nada quede reflejado como menos plata en caja, no como si nunca
-  // hubiera salido.
+  // le entrego a cada domiciliario. Se vuelve a sumar solo lo que de verdad
+  // devuelven, que puede ser $0 si todavia no han vuelto, parcial si a
+  // alguno le falto, o lo esperado si devolvieron todo.
   const expectedCash =
     session && sales
       ? (session.opening_cash ?? 0) -
-        (session.domiciliario_base ?? 0) +
+        totalBases +
         (sales.cash - sales.domicilioCash) +
-        num(domiciliarioReturned) -
+        totalReturned -
         gastosCajaTotal
       : 0;
   const difference = countedCash !== "" ? num(countedCash) - expectedCash : null;
@@ -286,16 +374,37 @@ export default function Caja() {
     setError("");
     setSaving(true);
     const ventas = sales ?? (await loadVentasHoy());
-    const debiaDevolver =
-      (session.domiciliario_base ?? 0) + ventas.domicilioCash;
-    const devuelto = num(domiciliarioReturned);
+    const rows = session.cash_session_domiciliarios ?? [];
+    const bases = rows.reduce((a, r) => a + (r.base ?? 0), 0);
+    const returnedSum = rows.reduce(
+      (a, r) => a + num(domReturned[r.domiciliario_id] ?? "0"),
+      0,
+    );
+    const contado = num(countedCash);
     const esperado =
       (session.opening_cash ?? 0) -
-      (session.domiciliario_base ?? 0) +
+      bases +
       (ventas.cash - ventas.domicilioCash) +
-      devuelto -
+      returnedSum -
       gastosCajaTotal;
-    const contado = num(countedCash);
+
+    await Promise.all(
+      rows.map((r) => {
+        const cashSales = ventas.perDom?.[r.domiciliario_id] ?? 0;
+        const shouldReturn = (r.base ?? 0) + cashSales;
+        const returned = num(domReturned[r.domiciliario_id] ?? "0");
+        return supabase
+          .from("cash_session_domiciliarios")
+          .update({
+            cash_sales: cashSales,
+            should_return: shouldReturn,
+            returned,
+            difference: returned - shouldReturn,
+          })
+          .eq("id", r.id);
+      }),
+    );
+
     const { error: err } = await supabase
       .from("cash_sessions")
       .update({
@@ -307,10 +416,6 @@ export default function Caja() {
         sales_cash: ventas.cash,
         sales_transfer: ventas.transfer,
         orders_count: ventas.count,
-        domiciliario_cash_sales: ventas.domicilioCash,
-        domiciliario_should_return: debiaDevolver,
-        domiciliario_returned: devuelto,
-        domiciliario_difference: devuelto - debiaDevolver,
         cash_expenses: gastosCajaTotal,
         expected_cash: esperado,
         cash_difference: contado - esperado,
@@ -331,6 +436,14 @@ export default function Caja() {
         <p style={s.loadTxt}>Cargando caja...</p>
       </div>
     );
+
+  // Sesiones cerradas antes de este cambio no tienen filas en
+  // cash_session_domiciliarios — para esas se sigue mostrando el bloque
+  // unico de siempre, para no perder ese historial.
+  const isLegacySession =
+    session?.status === "cerrada" &&
+    sessionDomRows.length === 0 &&
+    session.domiciliario_base != null;
 
   return (
     <div style={s.page}>
@@ -372,20 +485,45 @@ export default function Caja() {
               onChange={(e) => setOpeningCash(e.target.value)}
             />
 
-            <label style={s.label}>Base entregada al domiciliario</label>
-            <input
-              style={s.input}
-              type="number"
-              placeholder="$0"
-              value={domiciliarioBase}
-              onChange={(e) => setDomiciliarioBase(e.target.value)}
-            />
-            <input
-              style={s.input}
-              placeholder="Nota (a quién, para qué...) — opcional"
-              value={domiciliarioNote}
-              onChange={(e) => setDomiciliarioNote(e.target.value)}
-            />
+            <p style={{ ...s.sectionLabel, marginTop: 4 }}>Domiciliarios de hoy</p>
+            {domiciliarios.length === 0 ? (
+              <p style={s.hintTxt}>
+                No hay usuarios con rol domiciliario registrados todavía.
+              </p>
+            ) : (
+              domiciliarios.map((d) => {
+                const entry = entryFor(d.id);
+                return (
+                  <div key={d.id} style={s.domEntryBox}>
+                    <label style={s.domEntryHeader}>
+                      <input
+                        type="checkbox"
+                        checked={entry.included}
+                        onChange={(e) => updateEntry(d.id, { included: e.target.checked })}
+                      />
+                      <span style={s.domEntryName}>{d.name}</span>
+                    </label>
+                    {entry.included && (
+                      <>
+                        <input
+                          style={s.input}
+                          type="number"
+                          placeholder="Base entregada — $0"
+                          value={entry.base}
+                          onChange={(e) => updateEntry(d.id, { base: e.target.value })}
+                        />
+                        <input
+                          style={s.input}
+                          placeholder="Nota (a quién, para qué...) — opcional"
+                          value={entry.note}
+                          onChange={(e) => updateEntry(d.id, { note: e.target.value })}
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
 
             <label style={s.label}>Nota de apertura (opcional)</label>
             <textarea
@@ -422,17 +560,80 @@ export default function Caja() {
                 <span>Dinero inicial</span>
                 <span style={s.kvVal}>{formatPrice(session.opening_cash)}</span>
               </div>
-              <div style={s.kvRow}>
-                <span>Base domiciliario</span>
-                <span style={s.kvVal}>{formatPrice(session.domiciliario_base)}</span>
-              </div>
-              {session.domiciliario_note && (
-                <p style={s.noteTxt}>{session.domiciliario_note}</p>
-              )}
               {session.opening_note && (
                 <p style={s.noteTxt}>{session.opening_note}</p>
               )}
+
+              <div style={s.divider} />
+              <p style={{ ...s.statusLabel, fontSize: 13, marginBottom: 6 }}>
+                Domiciliarios
+              </p>
+              {sessionDomRows.length === 0 ? (
+                <p style={s.hintTxt}>Nadie registrado todavía.</p>
+              ) : (
+                sessionDomRows.map((r) => (
+                  <div key={r.id} style={s.kvRow}>
+                    <span>{r.users?.name ?? "—"}</span>
+                    <span style={s.kvVal}>{formatPrice(r.base)}</span>
+                  </div>
+                ))
+              )}
             </div>
+
+            {!showAddDom ? (
+              availableDomiciliariosToAdd().length > 0 && (
+                <button
+                  style={{ ...s.gastoAddBtn, marginBottom: 16 }}
+                  onClick={() => setShowAddDom(true)}
+                >
+                  + Agregar domiciliario
+                </button>
+              )
+            ) : (
+              <div style={{ ...s.gastoForm, marginBottom: 16 }}>
+                <select
+                  style={s.input}
+                  value={addDomId}
+                  onChange={(e) => setAddDomId(e.target.value)}
+                >
+                  <option value="">Selecciona un domiciliario...</option>
+                  {availableDomiciliariosToAdd().map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  style={s.input}
+                  type="number"
+                  placeholder="Base entregada — $0"
+                  value={addDomBase}
+                  onChange={(e) => setAddDomBase(e.target.value)}
+                />
+                <input
+                  style={s.input}
+                  placeholder="Nota (opcional)"
+                  value={addDomNote}
+                  onChange={(e) => setAddDomNote(e.target.value)}
+                />
+                <button
+                  style={{
+                    ...s.btnPrimary,
+                    opacity: addingDom || !addDomId ? 0.6 : 1,
+                  }}
+                  disabled={addingDom || !addDomId}
+                  onClick={agregarDomiciliario}
+                >
+                  {addingDom ? "Agregando..." : "Agregar"}
+                </button>
+                <button
+                  style={{ ...s.btnGhost, marginTop: 8 }}
+                  onClick={() => setShowAddDom(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
 
             {/* ── GASTOS RAPIDOS DE CAJA CHICA ── */}
             <div style={s.gastoHeader}>
@@ -523,63 +724,72 @@ export default function Caja() {
                         </div>
                       </div>
 
-                      <p style={{ ...s.sectionLabel, marginTop: 14 }}>
-                        Cuentas del domiciliario
-                      </p>
-                      <div style={s.salesCard}>
-                        <div style={s.kvRow}>
-                          <span>Base entregada</span>
-                          <span style={s.kvVal}>
-                            {formatPrice(session.domiciliario_base)}
-                          </span>
-                        </div>
-                        <div style={s.kvRow}>
-                          <span>+ cobrado en efectivo en domicilios</span>
-                          <span style={s.kvVal}>
-                            {formatPrice(sales.domicilioCash)}
-                          </span>
-                        </div>
-                        <div style={{ ...s.kvRow, fontWeight: 700 }}>
-                          <span>Debe devolver</span>
-                          <span style={s.kvVal}>
-                            {formatPrice(domiciliarioShouldReturn)}
-                          </span>
-                        </div>
-                      </div>
+                      {sessionDomRows.map((r) => {
+                        const cashSales = sales.perDom?.[r.domiciliario_id] ?? 0;
+                        const shouldReturn = (r.base ?? 0) + cashSales;
+                        const returnedVal = domReturned[r.domiciliario_id] ?? "";
+                        const diff =
+                          returnedVal !== "" ? num(returnedVal) - shouldReturn : null;
+                        return (
+                          <div key={r.id}>
+                            <p style={{ ...s.sectionLabel, marginTop: 14 }}>
+                              Cuentas de {r.users?.name ?? "domiciliario"}
+                            </p>
+                            <div style={s.salesCard}>
+                              <div style={s.kvRow}>
+                                <span>Base entregada</span>
+                                <span style={s.kvVal}>{formatPrice(r.base)}</span>
+                              </div>
+                              <div style={s.kvRow}>
+                                <span>+ cobrado en efectivo en domicilios</span>
+                                <span style={s.kvVal}>{formatPrice(cashSales)}</span>
+                              </div>
+                              <div style={{ ...s.kvRow, fontWeight: 700 }}>
+                                <span>Debe devolver</span>
+                                <span style={s.kvVal}>{formatPrice(shouldReturn)}</span>
+                              </div>
+                            </div>
 
-                      <label style={s.label}>¿Cuánto devolvió el domiciliario?</label>
-                      <p style={s.hintTxt}>
-                        Viene sugerido con lo que debería ser — ajústalo a lo
-                        que de verdad entregó. Si todavía no ha vuelto, pon $0.
-                      </p>
-                      <input
-                        style={s.input}
-                        type="number"
-                        placeholder="$0"
-                        value={domiciliarioReturned}
-                        onChange={(e) => setDomiciliarioReturned(e.target.value)}
-                      />
+                            <label style={s.label}>¿Cuánto devolvió?</label>
+                            <p style={s.hintTxt}>
+                              Viene sugerido con lo que debería ser — ajústalo a lo
+                              que de verdad entregó. Si todavía no ha vuelto, pon $0.
+                            </p>
+                            <input
+                              style={s.input}
+                              type="number"
+                              placeholder="$0"
+                              value={returnedVal}
+                              onChange={(e) =>
+                                setDomReturned((prev) => ({
+                                  ...prev,
+                                  [r.domiciliario_id]: e.target.value,
+                                }))
+                              }
+                            />
 
-                      {domiciliarioReturned !== "" && domiciliarioDiff !== 0 && (
-                        <div
-                          style={{
-                            ...s.diffBox,
-                            backgroundColor:
-                              domiciliarioDiff > 0 ? c.infoSoft : c.dangerSoft,
-                          }}
-                        >
-                          <span
-                            style={{
-                              color: domiciliarioDiff > 0 ? c.info : c.danger,
-                              fontWeight: 700,
-                            }}
-                          >
-                            {domiciliarioDiff > 0
-                              ? `Devolvió ${formatPrice(domiciliarioDiff)} de más`
-                              : `Le faltan ${formatPrice(Math.abs(domiciliarioDiff))} por devolver`}
-                          </span>
-                        </div>
-                      )}
+                            {returnedVal !== "" && diff !== 0 && (
+                              <div
+                                style={{
+                                  ...s.diffBox,
+                                  backgroundColor: diff > 0 ? c.infoSoft : c.dangerSoft,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    color: diff > 0 ? c.info : c.danger,
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {diff > 0
+                                    ? `Devolvió ${formatPrice(diff)} de más`
+                                    : `Le faltan ${formatPrice(Math.abs(diff))} por devolver`}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
 
                       <p style={{ ...s.sectionLabel, marginTop: 14 }}>
                         Caja general
@@ -599,9 +809,9 @@ export default function Caja() {
                           </span>
                         </div>
                         <div style={s.kvRow}>
-                          <span>− base entregada al domiciliario</span>
+                          <span>− bases entregadas a domiciliarios</span>
                           <span style={{ ...s.kvVal, color: c.danger }}>
-                            −{formatPrice(session.domiciliario_base)}
+                            −{formatPrice(totalBases)}
                           </span>
                         </div>
                         <div style={s.kvRow}>
@@ -611,10 +821,8 @@ export default function Caja() {
                           </span>
                         </div>
                         <div style={s.kvRow}>
-                          <span>+ devuelto por el domiciliario</span>
-                          <span style={s.kvVal}>
-                            {formatPrice(num(domiciliarioReturned))}
-                          </span>
+                          <span>+ devuelto por domiciliarios</span>
+                          <span style={s.kvVal}>{formatPrice(totalReturned)}</span>
                         </div>
                         {gastosCajaTotal > 0 && (
                           <div style={s.kvRow}>
@@ -726,10 +934,6 @@ export default function Caja() {
               <span style={s.kvVal}>{formatPrice(session.opening_cash)}</span>
             </div>
             <div style={s.kvRow}>
-              <span>Base domiciliario</span>
-              <span style={s.kvVal}>{formatPrice(session.domiciliario_base)}</span>
-            </div>
-            <div style={s.kvRow}>
               <span>Ventas totales</span>
               <span style={s.kvVal}>{formatPrice(session.sales_total)}</span>
             </div>
@@ -743,32 +947,90 @@ export default function Caja() {
             </div>
 
             <div style={s.divider} />
-            <p style={{ ...s.statusLabel, fontSize: 13 }}>Domiciliario</p>
-            <div style={s.kvRow}>
-              <span>Debía devolver</span>
-              <span style={s.kvVal}>
-                {formatPrice(session.domiciliario_should_return)}
-              </span>
-            </div>
-            <div style={s.kvRow}>
-              <span>Devolvió</span>
-              <span style={s.kvVal}>
-                {formatPrice(session.domiciliario_returned)}
-              </span>
-            </div>
-            {session.domiciliario_difference !== 0 && (
-              <p
-                style={{
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: session.domiciliario_difference > 0 ? c.info : c.danger,
-                  margin: "4px 0 0",
-                }}
-              >
-                {session.domiciliario_difference > 0
-                  ? `Devolvió ${formatPrice(session.domiciliario_difference)} de más`
-                  : `Le faltó ${formatPrice(Math.abs(session.domiciliario_difference))} por devolver`}
-              </p>
+            {isLegacySession ? (
+              <>
+                <p style={{ ...s.statusLabel, fontSize: 13 }}>Domiciliario</p>
+                <div style={s.kvRow}>
+                  <span>Base</span>
+                  <span style={s.kvVal}>{formatPrice(session.domiciliario_base)}</span>
+                </div>
+                <div style={s.kvRow}>
+                  <span>Debía devolver</span>
+                  <span style={s.kvVal}>
+                    {formatPrice(session.domiciliario_should_return)}
+                  </span>
+                </div>
+                <div style={s.kvRow}>
+                  <span>Devolvió</span>
+                  <span style={s.kvVal}>
+                    {formatPrice(session.domiciliario_returned)}
+                  </span>
+                </div>
+                {session.domiciliario_difference !== 0 && (
+                  <p
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: session.domiciliario_difference > 0 ? c.info : c.danger,
+                      margin: "4px 0 0",
+                    }}
+                  >
+                    {session.domiciliario_difference > 0
+                      ? `Devolvió ${formatPrice(session.domiciliario_difference)} de más`
+                      : `Le faltó ${formatPrice(Math.abs(session.domiciliario_difference))} por devolver`}
+                  </p>
+                )}
+                {session.domiciliario_note && (
+                  <p style={s.noteTxt}>{session.domiciliario_note}</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p style={{ ...s.statusLabel, fontSize: 13, marginBottom: 6 }}>
+                  Domiciliarios
+                </p>
+                {sessionDomRows.length === 0 ? (
+                  <p style={s.hintTxt}>Nadie registrado ese día.</p>
+                ) : (
+                  sessionDomRows.map((r) => (
+                    <div key={r.id} style={{ marginBottom: 10 }}>
+                      <div style={s.kvRow}>
+                        <span style={{ fontWeight: 600, color: c.ink }}>
+                          {r.users?.name ?? "—"}
+                        </span>
+                        <span />
+                      </div>
+                      <div style={s.kvRow}>
+                        <span>Base</span>
+                        <span style={s.kvVal}>{formatPrice(r.base)}</span>
+                      </div>
+                      <div style={s.kvRow}>
+                        <span>Debía devolver</span>
+                        <span style={s.kvVal}>{formatPrice(r.should_return)}</span>
+                      </div>
+                      <div style={s.kvRow}>
+                        <span>Devolvió</span>
+                        <span style={s.kvVal}>{formatPrice(r.returned)}</span>
+                      </div>
+                      {r.difference !== 0 && (
+                        <p
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: r.difference > 0 ? c.info : c.danger,
+                            margin: "4px 0 0",
+                          }}
+                        >
+                          {r.difference > 0
+                            ? `Devolvió ${formatPrice(r.difference)} de más`
+                            : `Le faltó ${formatPrice(Math.abs(r.difference))} por devolver`}
+                        </p>
+                      )}
+                      {r.note && <p style={s.noteTxt}>{r.note}</p>}
+                    </div>
+                  ))
+                )}
+              </>
             )}
 
             <div style={s.divider} />
@@ -831,9 +1093,6 @@ export default function Caja() {
                 {formatPrice(session.sales_transfer)}
               </span>
             </div>
-            {session.domiciliario_note && (
-              <p style={s.noteTxt}>{session.domiciliario_note}</p>
-            )}
             {session.opening_note && <p style={s.noteTxt}>{session.opening_note}</p>}
             {session.closing_note && <p style={s.noteTxt}>{session.closing_note}</p>}
           </div>
@@ -901,6 +1160,20 @@ const s = {
     letterSpacing: "0.03em",
     marginBottom: 10,
   },
+  domEntryBox: {
+    backgroundColor: c.surface,
+    border: `1px solid ${c.border}`,
+    borderRadius: 10,
+    padding: "10px 12px",
+    marginBottom: 10,
+  },
+  domEntryHeader: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    cursor: "pointer",
+  },
+  domEntryName: { fontSize: 15, fontWeight: 600, color: c.ink },
   gastoHeader: {
     display: "flex",
     alignItems: "center",
@@ -975,6 +1248,17 @@ const s = {
     fontFamily: theme.font,
     cursor: "pointer",
     marginTop: 4,
+  },
+  btnGhost: {
+    width: "100%",
+    padding: 12,
+    backgroundColor: "#FFF",
+    color: c.ink,
+    border: `1px solid ${c.border}`,
+    borderRadius: 10,
+    fontSize: 14,
+    fontFamily: theme.font,
+    cursor: "pointer",
   },
   statusCard: {
     backgroundColor: c.surface,

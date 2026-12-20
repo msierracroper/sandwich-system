@@ -550,7 +550,7 @@ export default function Reportes() {
     const { data } = await supabase
       .from("cash_sessions")
       .select(
-        "*, opened_by_user:users!cash_sessions_opened_by_fkey(name), closed_by_user:users!cash_sessions_closed_by_fkey(name)",
+        "*, opened_by_user:users!cash_sessions_opened_by_fkey(name), closed_by_user:users!cash_sessions_closed_by_fkey(name), cash_session_domiciliarios(*, users(name))",
       )
       .gte("date", fromStr)
       .lte("date", toStr)
@@ -1853,10 +1853,20 @@ export default function Reportes() {
                             <span>Dinero inicial</span>
                             <span>{formatPrice(sess.opening_cash)}</span>
                           </div>
-                          <div style={s.domOrderRow}>
-                            <span>Base domiciliario</span>
-                            <span>{formatPrice(sess.domiciliario_base)}</span>
-                          </div>
+                          {sess.cash_session_domiciliarios &&
+                          sess.cash_session_domiciliarios.length > 0 ? (
+                            sess.cash_session_domiciliarios.map((dom) => (
+                              <div style={s.domOrderRow} key={dom.id}>
+                                <span>Base — {dom.users?.name ?? "—"}</span>
+                                <span>{formatPrice(dom.base)}</span>
+                              </div>
+                            ))
+                          ) : (
+                            <div style={s.domOrderRow}>
+                              <span>Base domiciliario</span>
+                              <span>{formatPrice(sess.domiciliario_base)}</span>
+                            </div>
+                          )}
                           {sess.status === "cerrada" && (
                             <>
                               <div style={s.domOrderRow}>
@@ -1877,25 +1887,50 @@ export default function Reportes() {
                                   <span>−{formatPrice(sess.cash_expenses)}</span>
                                 </div>
                               )}
-                              {sess.domiciliario_difference !== null &&
-                                sess.domiciliario_difference !== 0 && (
-                                  <div
-                                    style={{
-                                      ...s.domOrderRow,
-                                      color:
-                                        sess.domiciliario_difference > 0
-                                          ? c.info
-                                          : c.danger,
-                                    }}
-                                  >
-                                    <span>Domiciliario</span>
-                                    <span>
-                                      {sess.domiciliario_difference > 0
-                                        ? `devolvió +${formatPrice(sess.domiciliario_difference)}`
-                                        : `le faltó ${formatPrice(Math.abs(sess.domiciliario_difference))}`}
-                                    </span>
-                                  </div>
-                                )}
+                              {sess.cash_session_domiciliarios &&
+                              sess.cash_session_domiciliarios.length > 0
+                                ? sess.cash_session_domiciliarios.map(
+                                    (dom) =>
+                                      dom.difference !== null &&
+                                      dom.difference !== 0 && (
+                                        <div
+                                          style={{
+                                            ...s.domOrderRow,
+                                            color:
+                                              dom.difference > 0
+                                                ? c.info
+                                                : c.danger,
+                                          }}
+                                          key={dom.id}
+                                        >
+                                          <span>{dom.users?.name ?? "—"}</span>
+                                          <span>
+                                            {dom.difference > 0
+                                              ? `devolvió +${formatPrice(dom.difference)}`
+                                              : `le faltó ${formatPrice(Math.abs(dom.difference))}`}
+                                          </span>
+                                        </div>
+                                      ),
+                                  )
+                                : sess.domiciliario_difference !== null &&
+                                  sess.domiciliario_difference !== 0 && (
+                                    <div
+                                      style={{
+                                        ...s.domOrderRow,
+                                        color:
+                                          sess.domiciliario_difference > 0
+                                            ? c.info
+                                            : c.danger,
+                                      }}
+                                    >
+                                      <span>Domiciliario</span>
+                                      <span>
+                                        {sess.domiciliario_difference > 0
+                                          ? `devolvió +${formatPrice(sess.domiciliario_difference)}`
+                                          : `le faltó ${formatPrice(Math.abs(sess.domiciliario_difference))}`}
+                                      </span>
+                                    </div>
+                                  )}
                               <div
                                 style={{
                                   ...s.domOrderRow,
@@ -1949,9 +1984,21 @@ export default function Reportes() {
                         {sess.opening_note && (
                           <p style={s.cajaNote}>{sess.opening_note}</p>
                         )}
-                        {sess.domiciliario_note && (
-                          <p style={s.cajaNote}>{sess.domiciliario_note}</p>
-                        )}
+                        {sess.cash_session_domiciliarios &&
+                        sess.cash_session_domiciliarios.length > 0
+                          ? sess.cash_session_domiciliarios.map(
+                              (dom) =>
+                                dom.note && (
+                                  <p style={s.cajaNote} key={dom.id}>
+                                    {dom.users?.name ?? "—"}: {dom.note}
+                                  </p>
+                                ),
+                            )
+                          : sess.domiciliario_note && (
+                              <p style={s.cajaNote}>
+                                {sess.domiciliario_note}
+                              </p>
+                            )}
                         {sess.closing_note && (
                           <p style={s.cajaNote}>{sess.closing_note}</p>
                         )}

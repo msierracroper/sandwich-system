@@ -18,6 +18,17 @@ function formatPrice(n) {
   return "$" + (n ?? 0).toLocaleString("es-CO");
 }
 
+function mapOrders(data) {
+  return (data ?? []).map((order) => ({
+    ...order,
+    items: (order.order_items ?? []).map((item) => ({
+      id: item.id,
+      quantity: item.quantity,
+      productName: item.products?.name,
+    })),
+  }));
+}
+
 function CopyIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -44,9 +55,86 @@ function CashIcon() {
   );
 }
 
-function DeliveryCard({ order, onUpdate }) {
+// Tarjeta de la cola compartida — cualquier domiciliario libre puede tomar
+// estos pedidos. Sin selector de pago todavia: eso se decide al entregar,
+// no al tomarlo.
+function QueueCard({ order, onTake, taking }) {
+  return (
+    <div style={s.ticket}>
+      <div style={s.ticketTop}>
+        <span style={s.ticketId}>
+          Pedido #{order.id.slice(-4).toUpperCase()}
+        </span>
+        <span style={s.ticketTime}>{timeAgo(order.created_at)}</span>
+      </div>
+
+      {order.address && (
+        <div style={s.addressBox}>
+          <span style={s.addressTxt}>{order.address}</span>
+        </div>
+      )}
+
+      {(order.customer_name || order.customer_phone) && (
+        <div style={s.customerRow}>
+          {order.customer_name && (
+            <span style={s.customerName}>{order.customer_name}</span>
+          )}
+          {order.customer_phone && (
+            <a style={s.phoneLink} href={`tel:${order.customer_phone}`}>
+              <PhoneIcon /> {order.customer_phone}
+            </a>
+          )}
+        </div>
+      )}
+
+      <div style={s.ticketItems}>
+        {order.items.map((item) => (
+          <div key={item.id} style={s.ticketItem}>
+            <div style={s.qtyBadge}>{item.quantity}x</div>
+            <p style={s.itemName}>{item.productName}</p>
+          </div>
+        ))}
+      </div>
+
+      {order.note && (
+        <div style={s.noteBox}>
+          <span style={s.noteLabel}>Nota: </span>
+          {order.note}
+        </div>
+      )}
+
+      <div style={s.totalRow}>
+        <span>Total</span>
+        <span>{formatPrice(order.total)}</span>
+      </div>
+
+      <button
+        style={{ ...s.ticketBtn, opacity: taking ? 0.6 : 1 }}
+        disabled={taking}
+        onClick={() => onTake(order)}
+      >
+        {taking ? "Tomando..." : "📦 Tomar pedido"}
+      </button>
+    </div>
+  );
+}
+
+// Tarjeta de "mi ruta" — lo que ya tome. Aqui se confirma el pago y la
+// entrega, se puede reordenar con flechas, y se puede devolver a la cola
+// si otro domiciliario se lo va a llevar.
+function DeliveryCard({
+  order,
+  position,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
+  onReturnToQueue,
+  onUpdate,
+}) {
   const { profile } = useAuth();
   const [saving, setSaving] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [copied, setCopied] = useState(false);
   // El cliente a veces dice una cosa al tomar el pedido y paga otra al
   // momento de la entrega — este es el valor real con el que se cierra,
@@ -98,8 +186,43 @@ function DeliveryCard({ order, onUpdate }) {
     onUpdate();
   }
 
+  async function devolver() {
+    setReturning(true);
+    await onReturnToQueue(order);
+    setReturning(false);
+  }
+
   return (
     <div style={s.ticket}>
+      <div style={s.routeControls}>
+        <span style={s.routeBadge}>#{position} en tu ruta</span>
+        <div style={s.routeBtns}>
+          <button
+            style={s.routeArrowBtn}
+            disabled={!canMoveUp}
+            onClick={() => onMoveUp(order)}
+            aria-label="Subir"
+          >
+            ↑
+          </button>
+          <button
+            style={s.routeArrowBtn}
+            disabled={!canMoveDown}
+            onClick={() => onMoveDown(order)}
+            aria-label="Bajar"
+          >
+            ↓
+          </button>
+          <button
+            style={{ ...s.returnBtn, opacity: returning ? 0.6 : 1 }}
+            disabled={returning}
+            onClick={devolver}
+          >
+            ↩ Devolver
+          </button>
+        </div>
+      </div>
+
       <div style={s.ticketTop}>
         <span style={s.ticketId}>
           Pedido #{order.id.slice(-4).toUpperCase()}
@@ -249,9 +372,11 @@ function DeliveryCard({ order, onUpdate }) {
 }
 
 export default function DomiciliarioHome() {
-  const { signOut } = useAuth();
-  const [orders, setOrders] = useState([]);
+  const { signOut, profile } = useAuth();
+  const [queue, setQueue] = useState([]);
+  const [myRoute, setMyRoute] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [takingId, setTakingId] = useState(null);
 
   useEffect(() => {
     loadOrders();
@@ -281,32 +406,89 @@ export default function DomiciliarioHome() {
       supabase.removeChannel(channel);
       clearInterval(poll);
     };
+    // eslint-disable-next-line
   }, []);
 
   async function loadOrders() {
-    const { data } = await supabase
-      .from("orders")
-      .select(
-        `
-        id, address, customer_name, customer_phone, payment_method, prepaid, cash_amount, transfer_amount, note, total, created_at,
-        order_items(id, quantity, products(name))
-      `,
-      )
-      .eq("type", "domicilio")
-      .eq("status", "listo")
-      .order("created_at", { ascending: true });
+    const fields = `
+      id, address, customer_name, customer_phone, payment_method, prepaid, cash_amount, transfer_amount, note, total, created_at, route_position,
+      order_items(id, quantity, products(name))
+    `;
+    const [{ data: queueData }, { data: routeData }] = await Promise.all([
+      supabase
+        .from("orders")
+        .select(fields)
+        .eq("type", "domicilio")
+        .eq("status", "listo")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("orders")
+        .select(fields)
+        .eq("type", "domicilio")
+        .eq("status", "en_reparto")
+        .eq("delivered_by", profile.id)
+        .order("route_position", { ascending: true }),
+    ]);
 
-    const mapped = (data ?? []).map((order) => ({
-      ...order,
-      items: (order.order_items ?? []).map((item) => ({
-        id: item.id,
-        quantity: item.quantity,
-        productName: item.products?.name,
-      })),
-    }));
-
-    setOrders(mapped);
+    setQueue(mapOrders(queueData));
+    setMyRoute(mapOrders(routeData));
     setLoading(false);
+  }
+
+  // Update condicional: solo gana el primero que toque "Tomar pedido" — si
+  // otro domiciliario ya lo tomo, el .eq("status","listo") no matchea nada
+  // y data vuelve vacio.
+  async function tomarPedido(order) {
+    setTakingId(order.id);
+    const nextPos =
+      myRoute.length > 0
+        ? Math.max(...myRoute.map((o) => o.route_position ?? 0)) + 1
+        : 1;
+    const { data, error } = await supabase
+      .from("orders")
+      .update({
+        status: "en_reparto",
+        delivered_by: profile.id,
+        route_position: nextPos,
+      })
+      .eq("id", order.id)
+      .eq("status", "listo")
+      .select("id");
+    setTakingId(null);
+    if (error) {
+      alert("Error al tomar el pedido");
+      return;
+    }
+    if (!data || data.length === 0) {
+      alert("Ya lo tomó otro domiciliario");
+    }
+    await loadOrders();
+  }
+
+  async function devolverACola(order) {
+    const { error } = await supabase
+      .from("orders")
+      .update({ status: "listo", delivered_by: null, route_position: null })
+      .eq("id", order.id);
+    if (error) {
+      alert("Error al devolver el pedido a la cola");
+      return;
+    }
+    await loadOrders();
+  }
+
+  async function moverEnRuta(order, direction) {
+    const idx = myRoute.findIndex((o) => o.id === order.id);
+    const neighborIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (idx === -1 || neighborIdx < 0 || neighborIdx >= myRoute.length) return;
+    const neighbor = myRoute[neighborIdx];
+    const myPos = order.route_position;
+    const neighborPos = neighbor.route_position;
+    await Promise.all([
+      supabase.from("orders").update({ route_position: neighborPos }).eq("id", order.id),
+      supabase.from("orders").update({ route_position: myPos }).eq("id", neighbor.id),
+    ]);
+    await loadOrders();
   }
 
   const today = new Date().toLocaleString("es-CO", {
@@ -332,7 +514,7 @@ export default function DomiciliarioHome() {
           <p style={s.sub}>{today}</p>
         </div>
         <div style={s.topRight}>
-          <div style={s.statPill}>{orders.length} en cola</div>
+          <div style={s.statPill}>{myRoute.length} en mi ruta</div>
           <button style={s.logoutBtn} onClick={signOut}>
             Salir
           </button>
@@ -340,14 +522,44 @@ export default function DomiciliarioHome() {
       </div>
 
       <div style={s.ticketList}>
-        {orders.length === 0 && (
+        <p style={s.sectionHeader}>Cola de domicilios ({queue.length})</p>
+        {queue.length === 0 ? (
           <div style={s.emptySlot}>
-            <p style={s.emptyTxt}>No hay pedidos listos para entregar</p>
+            <p style={s.emptyTxt}>No hay domicilios esperando en la cola</p>
           </div>
+        ) : (
+          queue.map((order) => (
+            <QueueCard
+              key={order.id}
+              order={order}
+              onTake={tomarPedido}
+              taking={takingId === order.id}
+            />
+          ))
         )}
-        {orders.map((order) => (
-          <DeliveryCard key={order.id} order={order} onUpdate={loadOrders} />
-        ))}
+
+        <p style={{ ...s.sectionHeader, marginTop: 8 }}>
+          Mi ruta ({myRoute.length})
+        </p>
+        {myRoute.length === 0 ? (
+          <div style={s.emptySlot}>
+            <p style={s.emptyTxt}>Todavía no has tomado ningún pedido</p>
+          </div>
+        ) : (
+          myRoute.map((order, i) => (
+            <DeliveryCard
+              key={order.id}
+              order={order}
+              position={i + 1}
+              canMoveUp={i > 0}
+              canMoveDown={i < myRoute.length - 1}
+              onMoveUp={(o) => moverEnRuta(o, "up")}
+              onMoveDown={(o) => moverEnRuta(o, "down")}
+              onReturnToQueue={devolverACola}
+              onUpdate={loadOrders}
+            />
+          ))
+        )}
       </div>
     </div>
   );
@@ -405,6 +617,55 @@ const s = {
     display: "flex",
     flexDirection: "column",
     gap: 12,
+  },
+  sectionHeader: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: c.inkSoft,
+    textTransform: "uppercase",
+    letterSpacing: "0.03em",
+    margin: "4px 0 0",
+  },
+  routeControls: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  routeBadge: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: c.indigo,
+    backgroundColor: c.indigoSoft,
+    borderRadius: 20,
+    padding: "4px 10px",
+  },
+  routeBtns: { display: "flex", alignItems: "center", gap: 6 },
+  routeArrowBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    border: `1px solid ${c.border}`,
+    background: c.surface,
+    color: c.ink,
+    fontSize: 15,
+    fontWeight: 700,
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  returnBtn: {
+    fontSize: 12,
+    fontWeight: 700,
+    color: c.danger,
+    backgroundColor: c.dangerSoft,
+    border: `1px solid ${c.dangerBorder}`,
+    borderRadius: 20,
+    padding: "7px 10px",
+    cursor: "pointer",
+    fontFamily: theme.font,
+    whiteSpace: "nowrap",
   },
   ticket: {
     backgroundColor: c.surface,
