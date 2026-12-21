@@ -11,7 +11,6 @@ const STATUS_LABEL = {
   abierto: { label: "Abierto", bg: c.infoSoft, color: c.info },
   en_preparacion: { label: "Preparando", bg: c.warnSoft, color: c.warn },
   listo: { label: "Listo", bg: c.successSoft, color: c.success },
-  en_reparto: { label: "En reparto", bg: c.indigoSoft, color: c.indigo },
   entregado: { label: "Entregado", bg: c.infoSoft, color: c.info },
   cerrado: { label: "Cerrado", bg: c.bgMuted, color: c.inkSoft },
 };
@@ -30,7 +29,6 @@ const STATUS_TO_PREP = {
   abierto: "pendiente",
   en_preparacion: "en_preparacion",
   listo: "listo",
-  en_reparto: "listo",
   entregado: "listo",
   cerrado: "listo",
 };
@@ -487,7 +485,6 @@ export default function Pedidos() {
               ["abierto", "Abiertos"],
               ["en_preparacion", "Preparando"],
               ["listo", "Listos"],
-              ["en_reparto", "En reparto"],
               ["entregado", "Entregados"],
               ["cerrado", "Cerrados"],
             ].map(([val, lbl]) => (
@@ -1041,7 +1038,6 @@ export default function Pedidos() {
                       ["abierto", "Abierto"],
                       ["en_preparacion", "En preparacion"],
                       ["listo", "Listo"],
-                      ["en_reparto", "En reparto"],
                       ["entregado", "Entregado"],
                       ["cerrado", "Cerrado"],
                     ].map(([st, lbl]) => {

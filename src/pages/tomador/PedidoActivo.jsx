@@ -11,7 +11,6 @@ const STATUS_LABEL = {
   abierto: { label: "Abierto", bg: c.infoSoft, color: c.info },
   en_preparacion: { label: "En preparacion", bg: c.warnSoft, color: c.warn },
   listo: { label: "Listo", bg: c.successSoft, color: c.success },
-  en_reparto: { label: "En reparto", bg: c.indigoSoft, color: c.indigo },
   entregado: { label: "Entregado", bg: c.infoSoft, color: c.info },
 };
 
@@ -566,10 +565,7 @@ export default function PedidoActivo() {
       : order.type === "para_llevar"
         ? "Para llevar"
         : "Domicilio";
-  const canEdit =
-    order.status !== "cerrado" &&
-    order.status !== "entregado" &&
-    order.status !== "en_reparto";
+  const canEdit = order.status !== "cerrado" && order.status !== "entregado";
   const hasChanges =
     Object.values(editQtys).some((q, i) => q !== items[i]?.quantity) ||
     Object.values(newItems).some((q) => q > 0);
@@ -1017,7 +1013,6 @@ export default function PedidoActivo() {
 
             {order.status !== "cerrado" &&
               order.status !== "entregado" &&
-              order.status !== "en_reparto" &&
               !isSplit() && (
                 <div
                   style={{
@@ -1290,9 +1285,7 @@ export default function PedidoActivo() {
               </>
             )}
 
-            {order.status !== "cerrado" &&
-              order.status !== "entregado" &&
-              order.status !== "en_reparto" && (
+            {order.status !== "cerrado" && order.status !== "entregado" && (
               <>
                 <div style={s.divider} />
 
