@@ -483,7 +483,7 @@ export default function Reportes() {
         `
         quantity, unit_price,
         products!inner(name),
-        orders!inner(id, status, closed_at, type, delivered_by, domiciliario:users!orders_delivered_by_fkey(name))
+        orders!inner(id, status, closed_at, type, delivered_by, tip_amount, domiciliario:users!orders_delivered_by_fkey(name))
       `,
       )
       .eq("orders.status", "cerrado")
@@ -497,12 +497,16 @@ export default function Reportes() {
       const key = item.orders?.delivered_by ?? "sin_asignar";
       const name = item.orders?.domiciliario?.name ?? "Sin asignar";
       const amount = item.unit_price * item.quantity;
-      if (!grouped[key]) grouped[key] = { name, count: 0, total: 0, orders: [] };
+      const tip = item.orders?.tip_amount ?? 0;
+      if (!grouped[key])
+        grouped[key] = { name, count: 0, total: 0, tips: 0, orders: [] };
       grouped[key].count += 1;
       grouped[key].total += amount;
+      grouped[key].tips += tip;
       grouped[key].orders.push({
         orderId: item.orders.id,
         amount,
+        tip,
         closedAt: item.orders.closed_at,
       });
     }
@@ -512,6 +516,7 @@ export default function Reportes() {
       list,
       totalDeliveries: list.reduce((a, p) => a + p.count, 0),
       totalToPay: list.reduce((a, p) => a + p.total, 0),
+      totalTips: list.reduce((a, p) => a + p.tips, 0),
     });
     setLoadingDomicilios(false);
   }
@@ -1677,6 +1682,17 @@ export default function Reportes() {
                 </p>
               </div>
 
+              {domiciliosData.totalTips > 0 && (
+                <div style={{ ...s.summaryCard, marginTop: 8 }}>
+                  <p style={s.statLabel}>Propinas del período</p>
+                  <p
+                    style={{ ...s.statVal, fontSize: 22, color: c.success }}
+                  >
+                    {formatPrice(domiciliosData.totalTips)}
+                  </p>
+                </div>
+              )}
+
               <div style={s.divider} />
               <p style={s.sectionLabel}>Por domiciliario</p>
               <div
@@ -1692,6 +1708,12 @@ export default function Reportes() {
                     </div>
                     <p style={s.domCardMeta}>
                       {p.count} domicilio{p.count !== 1 ? "s" : ""}
+                      {p.tips > 0 && (
+                        <span style={{ color: c.success }}>
+                          {" "}
+                          · propinas {formatPrice(p.tips)}
+                        </span>
+                      )}
                     </p>
                     <div style={s.domOrderList}>
                       {p.orders.map((o) => (
@@ -1703,7 +1725,15 @@ export default function Reportes() {
                               month: "short",
                             })}
                           </span>
-                          <span>{formatPrice(o.amount)}</span>
+                          <span>
+                            {formatPrice(o.amount)}
+                            {o.tip > 0 && (
+                              <span style={{ color: c.success }}>
+                                {" "}
+                                + {formatPrice(o.tip)} prop.
+                              </span>
+                            )}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -1857,6 +1887,12 @@ export default function Reportes() {
                             <span>Base domiciliario</span>
                             <span>{formatPrice(sess.domiciliario_base)}</span>
                           </div>
+                          {sess.domiciliario_tips > 0 && (
+                            <div style={s.domOrderRow}>
+                              <span>Propinas recibidas</span>
+                              <span>{formatPrice(sess.domiciliario_tips)}</span>
+                            </div>
+                          )}
                           {sess.status === "cerrada" && (
                             <>
                               <div style={s.domOrderRow}>

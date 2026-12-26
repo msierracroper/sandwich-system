@@ -185,7 +185,9 @@ export default function Caja() {
     setLoadingSales(true);
     const { data: ordersData } = await supabase
       .from("orders")
-      .select("id, total, payment_method, cash_amount, transfer_amount, type")
+      .select(
+        "id, total, payment_method, cash_amount, transfer_amount, type, tip_amount",
+      )
       .eq("status", "cerrado")
       .gte("closed_at", todayStr + "T00:00:00")
       .lte("closed_at", todayStr + "T23:59:59");
@@ -238,15 +240,33 @@ export default function Caja() {
       domicilioIds.has(p.order_id),
     );
     const domicilioCash = cashOf(domicilioOrders, domicilioPayments);
+    // Las propinas las recibe el domiciliario en efectivo en la puerta, sin
+    // importar como se pago el pedido — tambien hacen parte de lo que debe
+    // entregar al volver.
+    const domicilioTips = domicilioOrders.reduce(
+      (a, o) => a + (o.tip_amount ?? 0),
+      0,
+    );
 
-    const result = { total, cash, transfer, count: orders.length, domicilioCash };
+    const result = {
+      total,
+      cash,
+      transfer,
+      count: orders.length,
+      domicilioCash,
+      domicilioTips,
+    };
     setSales(result);
     setLoadingSales(false);
     // Sugerencia de cuanto deberia devolver el domiciliario — editable, por
     // si en la practica devolvio algo distinto.
     if (session && domiciliarioReturned === "") {
       setDomiciliarioReturned(
-        String((session.domiciliario_base ?? 0) + result.domicilioCash),
+        String(
+          (session.domiciliario_base ?? 0) +
+            result.domicilioCash +
+            result.domicilioTips,
+        ),
       );
     }
     return result;
@@ -259,7 +279,9 @@ export default function Caja() {
 
   const domiciliarioShouldReturn =
     session && sales
-      ? (session.domiciliario_base ?? 0) + sales.domicilioCash
+      ? (session.domiciliario_base ?? 0) +
+        sales.domicilioCash +
+        sales.domicilioTips
       : 0;
   const domiciliarioDiff =
     domiciliarioReturned !== "" ? num(domiciliarioReturned) - domiciliarioShouldReturn : null;
@@ -287,7 +309,9 @@ export default function Caja() {
     setSaving(true);
     const ventas = sales ?? (await loadVentasHoy());
     const debiaDevolver =
-      (session.domiciliario_base ?? 0) + ventas.domicilioCash;
+      (session.domiciliario_base ?? 0) +
+      ventas.domicilioCash +
+      ventas.domicilioTips;
     const devuelto = num(domiciliarioReturned);
     const esperado =
       (session.opening_cash ?? 0) -
@@ -308,6 +332,7 @@ export default function Caja() {
         sales_transfer: ventas.transfer,
         orders_count: ventas.count,
         domiciliario_cash_sales: ventas.domicilioCash,
+        domiciliario_tips: ventas.domicilioTips,
         domiciliario_should_return: debiaDevolver,
         domiciliario_returned: devuelto,
         domiciliario_difference: devuelto - debiaDevolver,
@@ -539,6 +564,14 @@ export default function Caja() {
                             {formatPrice(sales.domicilioCash)}
                           </span>
                         </div>
+                        {sales.domicilioTips > 0 && (
+                          <div style={s.kvRow}>
+                            <span>+ propinas recibidas</span>
+                            <span style={s.kvVal}>
+                              {formatPrice(sales.domicilioTips)}
+                            </span>
+                          </div>
+                        )}
                         <div style={{ ...s.kvRow, fontWeight: 700 }}>
                           <span>Debe devolver</span>
                           <span style={s.kvVal}>
@@ -744,6 +777,14 @@ export default function Caja() {
 
             <div style={s.divider} />
             <p style={{ ...s.statusLabel, fontSize: 13 }}>Domiciliario</p>
+            {session.domiciliario_tips > 0 && (
+              <div style={s.kvRow}>
+                <span>Propinas recibidas</span>
+                <span style={s.kvVal}>
+                  {formatPrice(session.domiciliario_tips)}
+                </span>
+              </div>
+            )}
             <div style={s.kvRow}>
               <span>Debía devolver</span>
               <span style={s.kvVal}>

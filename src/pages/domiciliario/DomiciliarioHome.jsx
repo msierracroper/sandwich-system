@@ -55,6 +55,8 @@ function DeliveryCard({ order, onUpdate }) {
     order.payment_method === "transferencia" ? "transferencia" : "efectivo",
   );
   const [mixedCash, setMixedCash] = useState("");
+  const [receivedCash, setReceivedCash] = useState("");
+  const [tip, setTip] = useState("");
 
   function mixedCashNum() {
     return parseInt(String(mixedCash).replace(/\D/g, ""), 10) || 0;
@@ -64,6 +66,22 @@ function DeliveryCard({ order, onUpdate }) {
   }
   const mixtoInvalido =
     confirmedMethod === "mixto" && (mixedCash === "" || mixedCashNum() > order.total);
+
+  function receivedCashNum() {
+    return parseInt(String(receivedCash).replace(/\D/g, ""), 10) || 0;
+  }
+  function tipNum() {
+    return parseInt(String(tip).replace(/\D/g, ""), 10) || 0;
+  }
+  // Lo que debe quedar en efectivo segun el metodo confirmado — base para
+  // calcular la devuelta que debe dar el domiciliario.
+  const owedCash =
+    confirmedMethod === "efectivo"
+      ? order.total
+      : confirmedMethod === "mixto"
+        ? mixedCashNum()
+        : 0;
+  const changeDue = receivedCashNum() - owedCash;
 
   async function copyAddress() {
     await navigator.clipboard.writeText(order.address);
@@ -77,13 +95,14 @@ function DeliveryCard({ order, onUpdate }) {
     // los montos ya quedaron bien guardados desde que el tomador lo marco
     // como pagado — no se vuelven a pedir ni se sobreescriben aqui.
     const payload = order.prepaid
-      ? { status: "entregado", delivered_by: profile.id }
+      ? { status: "entregado", delivered_by: profile.id, tip_amount: tipNum() }
       : {
           status: "entregado",
           delivered_by: profile.id,
           payment_method: confirmedMethod,
           cash_amount: confirmedMethod === "mixto" ? mixedCashNum() : null,
           transfer_amount: confirmedMethod === "mixto" ? mixedTransferNum() : null,
+          tip_amount: tipNum(),
         };
     const { error } = await supabase
       .from("orders")
@@ -210,8 +229,46 @@ function DeliveryCard({ order, onUpdate }) {
               )}
             </div>
           )}
+
+          {(confirmedMethod === "efectivo" || confirmedMethod === "mixto") && (
+            <div style={s.changeBox}>
+              <p style={s.changeLabel}>
+                ¿Con cuánto billete pagó? (debe {formatPrice(owedCash)})
+              </p>
+              <input
+                style={s.mixedInput}
+                type="number"
+                placeholder="Dinero recibido: $0"
+                value={receivedCash}
+                onChange={(e) => setReceivedCash(e.target.value)}
+              />
+              {receivedCash !== "" && (
+                <p
+                  style={{
+                    ...s.changeResult,
+                    color: changeDue < 0 ? c.danger : c.success,
+                  }}
+                >
+                  {changeDue < 0
+                    ? `Falta ${formatPrice(Math.abs(changeDue))}`
+                    : `Devuelta: ${formatPrice(changeDue)}`}
+                </p>
+              )}
+            </div>
+          )}
         </>
       )}
+
+      <div style={s.tipBox}>
+        <p style={s.changeLabel}>Propina (opcional)</p>
+        <input
+          style={s.mixedInput}
+          type="number"
+          placeholder="Propina: $0"
+          value={tip}
+          onChange={(e) => setTip(e.target.value)}
+        />
+      </div>
 
       <div style={s.ticketItems}>
         {order.items.map((item) => (
@@ -529,6 +586,15 @@ const s = {
   },
   mixedHint: { fontSize: 13, color: c.inkSoft, margin: 0 },
   mixedWarn: { fontSize: 13, color: c.danger, margin: 0, fontWeight: 600 },
+  changeBox: { marginBottom: 10 },
+  changeLabel: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: c.inkSoft,
+    margin: "0 0 7px",
+  },
+  changeResult: { fontSize: 15, fontWeight: 700, margin: 0 },
+  tipBox: { marginBottom: 10 },
   ticketItems: {
     display: "flex",
     flexDirection: "column",
