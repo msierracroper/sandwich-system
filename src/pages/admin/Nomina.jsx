@@ -10,6 +10,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../context/useAuth";
 import { theme } from "../../theme";
+import MoneyInput from "../../components/MoneyInput";
 
 const c = theme.color;
 
@@ -528,12 +529,11 @@ export default function Nomina() {
                 <p style={s.label}>
                   Monto (COP) <span style={{ color: c.danger }}>*</span>
                 </p>
-                <input
+                <MoneyInput
                   style={s.input}
-                  type="number"
                   placeholder="70000"
                   value={movForm.amount}
-                  onChange={(e) => setMovForm((f) => ({ ...f, amount: e.target.value }))}
+                  onChange={(v) => setMovForm((f) => ({ ...f, amount: v }))}
                 />
 
                 <p style={s.label}>Nota (opcional)</p>
@@ -721,12 +721,11 @@ function EmployeeFormModal({ form, setForm, error, saving, editing, onSave, onCl
           )}
 
           <p style={s.label}>Tarifa fija por día (opcional)</p>
-          <input
+          <MoneyInput
             style={s.input}
-            type="number"
             placeholder="70000"
             value={form.daily_rate}
-            onChange={(e) => setForm((f) => ({ ...f, daily_rate: e.target.value }))}
+            onChange={(v) => setForm((f) => ({ ...f, daily_rate: v }))}
           />
 
           {error && <p style={s.error}>{error}</p>}

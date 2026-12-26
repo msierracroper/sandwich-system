@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../context/useAuth";
 import { theme } from "../../theme";
+import MoneyInput from "../../components/MoneyInput";
 
 const c = theme.color;
 
@@ -213,12 +214,11 @@ function DeliveryCard({ order, onUpdate }) {
 
           {confirmedMethod === "mixto" && (
             <div style={s.mixedBox}>
-              <input
+              <MoneyInput
                 style={s.mixedInput}
-                type="number"
                 placeholder="Monto en efectivo: $0"
                 value={mixedCash}
-                onChange={(e) => setMixedCash(e.target.value)}
+                onChange={setMixedCash}
               />
               {mixedCashNum() > order.total ? (
                 <p style={s.mixedWarn}>El efectivo no puede ser mayor al total</p>
@@ -235,12 +235,11 @@ function DeliveryCard({ order, onUpdate }) {
               <p style={s.changeLabel}>
                 ¿Con cuánto billete pagó? (debe {formatPrice(owedCash)})
               </p>
-              <input
+              <MoneyInput
                 style={s.mixedInput}
-                type="number"
                 placeholder="Dinero recibido: $0"
                 value={receivedCash}
-                onChange={(e) => setReceivedCash(e.target.value)}
+                onChange={setReceivedCash}
               />
               {receivedCash !== "" && (
                 <p
@@ -261,12 +260,11 @@ function DeliveryCard({ order, onUpdate }) {
 
       <div style={s.tipBox}>
         <p style={s.changeLabel}>Propina (opcional)</p>
-        <input
+        <MoneyInput
           style={s.mixedInput}
-          type="number"
           placeholder="Propina: $0"
           value={tip}
-          onChange={(e) => setTip(e.target.value)}
+          onChange={setTip}
         />
       </div>
 

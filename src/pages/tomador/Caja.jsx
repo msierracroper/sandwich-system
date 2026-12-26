@@ -10,6 +10,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../context/useAuth";
 import { theme } from "../../theme";
+import MoneyInput from "../../components/MoneyInput";
 
 const c = theme.color;
 
@@ -389,21 +390,19 @@ export default function Caja() {
             <p style={s.sectionLabel}>Apertura de caja</p>
 
             <label style={s.label}>¿Con cuánto dinero se inicia hoy?</label>
-            <input
+            <MoneyInput
               style={s.input}
-              type="number"
               placeholder="$0"
               value={openingCash}
-              onChange={(e) => setOpeningCash(e.target.value)}
+              onChange={setOpeningCash}
             />
 
             <label style={s.label}>Base entregada al domiciliario</label>
-            <input
+            <MoneyInput
               style={s.input}
-              type="number"
               placeholder="$0"
               value={domiciliarioBase}
-              onChange={(e) => setDomiciliarioBase(e.target.value)}
+              onChange={setDomiciliarioBase}
             />
             <input
               style={s.input}
@@ -478,12 +477,11 @@ export default function Caja() {
             {showGastoForm && (
               <div style={s.gastoForm}>
                 {gastoError && <p style={s.error}>{gastoError}</p>}
-                <input
+                <MoneyInput
                   style={s.input}
-                  type="number"
                   placeholder="Monto — $0"
                   value={gastoAmount}
-                  onChange={(e) => setGastoAmount(e.target.value)}
+                  onChange={setGastoAmount}
                 />
                 <input
                   style={s.input}
@@ -585,12 +583,11 @@ export default function Caja() {
                         Viene sugerido con lo que debería ser — ajústalo a lo
                         que de verdad entregó. Si todavía no ha vuelto, pon $0.
                       </p>
-                      <input
+                      <MoneyInput
                         style={s.input}
-                        type="number"
                         placeholder="$0"
                         value={domiciliarioReturned}
-                        onChange={(e) => setDomiciliarioReturned(e.target.value)}
+                        onChange={setDomiciliarioReturned}
                       />
 
                       {domiciliarioReturned !== "" && domiciliarioDiff !== 0 && (
@@ -676,12 +673,11 @@ export default function Caja() {
                 )}
 
                 <label style={s.label}>Dinero contado en caja</label>
-                <input
+                <MoneyInput
                   style={s.input}
-                  type="number"
                   placeholder="$0"
                   value={countedCash}
-                  onChange={(e) => setCountedCash(e.target.value)}
+                  onChange={setCountedCash}
                 />
 
                 {countedCash !== "" && (

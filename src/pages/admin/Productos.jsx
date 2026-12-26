@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth'
 import { apiGet, apiPost, apiPatch } from '../../lib/api'
 import { theme } from '../../theme'
+import MoneyInput from '../../components/MoneyInput'
 
 const c = theme.color
 
@@ -210,11 +211,10 @@ export default function Productos() {
               <div style={s.row2}>
                 <div style={{ flex: 1 }}>
                   <p style={s.label}>Precio (COP) <span style={s.req}>*</span></p>
-                  <input
+                  <MoneyInput
                     style={s.input}
-                    type="number"
                     value={form.price}
-                    onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
+                    onChange={v => setForm(f => ({ ...f, price: v }))}
                     placeholder="12000"
                   />
                 </div>

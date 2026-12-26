@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../context/useAuth";
 import { theme } from "../../theme";
+import MoneyInput from "../../components/MoneyInput";
 
 const c = theme.color;
 
@@ -582,12 +583,11 @@ export default function Gastos() {
                 <p style={s.label}>
                   Monto (COP) <span style={{ color: c.danger }}>*</span>
                 </p>
-                <input
+                <MoneyInput
                   style={s.input}
-                  type="number"
                   value={editForm.amount}
-                  onChange={(e) =>
-                    setEditForm((f) => ({ ...f, amount: e.target.value }))
+                  onChange={(v) =>
+                    setEditForm((f) => ({ ...f, amount: v }))
                   }
                 />
 
@@ -748,12 +748,11 @@ export default function Gastos() {
                 <p style={s.label}>
                   Monto (COP) <span style={{ color: c.danger }}>*</span>
                 </p>
-                <input
+                <MoneyInput
                   style={s.input}
-                  type="number"
                   placeholder="25000"
                   value={form.amount}
-                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                  onChange={(v) => setForm((f) => ({ ...f, amount: v }))}
                 />
 
                 {error && <p style={s.error}>{error}</p>}

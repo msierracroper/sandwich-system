@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { theme } from "../../theme";
+import MoneyInput from "../../components/MoneyInput";
 
 const c = theme.color;
 
@@ -1071,12 +1072,11 @@ export default function PedidoActivo() {
 
                       {method === "efectivo" && (
                         <>
-                          <input
+                          <MoneyInput
                             style={s.cashInput}
                             placeholder="Efectivo recibido: $0"
                             value={cashReceived}
-                            onChange={(e) => setCashReceived(e.target.value)}
-                            type="number"
+                            onChange={setCashReceived}
                           />
                           {cashReceived !== "" && vuelto() >= 0 && (
                             <div style={s.vueltoBox}>
@@ -1110,12 +1110,11 @@ export default function PedidoActivo() {
 
                       {method === "mixto" && (
                         <>
-                          <input
+                          <MoneyInput
                             style={s.cashInput}
                             placeholder="Monto en efectivo: $0"
                             value={mixedCash}
-                            onChange={(e) => setMixedCash(e.target.value)}
-                            type="number"
+                            onChange={setMixedCash}
                           />
                           {mixedCashNum() > order.total ? (
                             <div
@@ -1389,15 +1388,14 @@ export default function PedidoActivo() {
 
                           {m === "efectivo" && (
                             <>
-                              <input
+                              <MoneyInput
                                 style={s.cashInput}
                                 placeholder="Efectivo recibido: $0"
-                                type="number"
                                 value={subCashReceived[label] ?? ""}
-                                onChange={(e) =>
+                                onChange={(v) =>
                                   setSubCashReceived((prev) => ({
                                     ...prev,
-                                    [label]: e.target.value,
+                                    [label]: v,
                                   }))
                                 }
                               />
@@ -1441,15 +1439,14 @@ export default function PedidoActivo() {
 
                           {m === "mixto" && (
                             <>
-                              <input
+                              <MoneyInput
                                 style={s.cashInput}
                                 placeholder="Monto en efectivo: $0"
-                                type="number"
                                 value={subMixedCash[label] ?? ""}
-                                onChange={(e) =>
+                                onChange={(v) =>
                                   setSubMixedCash((prev) => ({
                                     ...prev,
-                                    [label]: e.target.value,
+                                    [label]: v,
                                   }))
                                 }
                               />
@@ -1532,12 +1529,11 @@ export default function PedidoActivo() {
 
                     {method === "efectivo" && (
                       <>
-                        <input
+                        <MoneyInput
                           style={s.cashInput}
                           placeholder="Efectivo recibido: $0"
                           value={cashReceived}
-                          onChange={(e) => setCashReceived(e.target.value)}
-                          type="number"
+                          onChange={setCashReceived}
                         />
                         {cashReceived !== "" && vuelto() >= 0 && (
                           <div style={s.vueltoBox}>
@@ -1564,12 +1560,11 @@ export default function PedidoActivo() {
 
                     {method === "mixto" && (
                       <>
-                        <input
+                        <MoneyInput
                           style={s.cashInput}
                           placeholder="Monto en efectivo: $0"
                           value={mixedCash}
-                          onChange={(e) => setMixedCash(e.target.value)}
-                          type="number"
+                          onChange={setMixedCash}
                         />
                         {mixedCashNum() > order.total ? (
                           <div
