@@ -77,62 +77,77 @@ function ClockIcon() {
   );
 }
 
+// Si ya no quedan items pendientes en ninguna estacion, el pedido pasa a listo.
+async function markOrderReadyIfAllDone(orderId) {
+  const { data: allItems } = await supabase
+    .from("order_items")
+    .select("prep_status")
+    .eq("order_id", orderId);
+  const allReady = allItems?.every((i) => i.prep_status === "listo");
+  if (allReady) {
+    await supabase.from("orders").update({ status: "listo" }).eq("id", orderId);
+  }
+}
+
 function TicketCard({ ticket, onUpdate }) {
   const [saving, setSaving] = useState(false);
-  const isPreparing = ticket.items.some(
-    (i) => i.prep_status === "en_preparacion",
-  );
+  const [togglingId, setTogglingId] = useState(null);
   const allPending = ticket.items.every((i) => i.prep_status === "pendiente");
+  const doneCount = ticket.items.filter(
+    (i) => i.prep_status === "listo",
+  ).length;
 
-  async function handleAction() {
+  async function iniciarPreparacion() {
     setSaving(true);
-    if (allPending || !isPreparing) {
-      // Marcar todos en preparacion
-      await Promise.all(
-        ticket.items.map((item) =>
-          supabase
-            .from("order_items")
-            .update({
-              prep_status: "en_preparacion",
-              prep_started_at: new Date().toISOString(),
-            })
-            .eq("id", item.id),
-        ),
-      );
-      // Actualizar estado del pedido
-      await supabase
-        .from("orders")
-        .update({ status: "en_preparacion" })
-        .eq("id", ticket.orderId);
-    } else {
-      // Marcar todos listos
-      await Promise.all(
-        ticket.items.map((item) =>
-          supabase
-            .from("order_items")
-            .update({ prep_status: "listo" })
-            .eq("id", item.id),
-        ),
-      );
-      // Si ya no quedan items pendientes en ninguna estacion, el pedido pasa a listo
-      const { data: allItems } = await supabase
-        .from("order_items")
-        .select("prep_status")
-        .eq("order_id", ticket.orderId);
-      const allReady = allItems?.every((i) => i.prep_status === "listo");
-      if (allReady) {
-        await supabase
-          .from("orders")
-          .update({ status: "listo" })
-          .eq("id", ticket.orderId);
-      }
-    }
+    await Promise.all(
+      ticket.items.map((item) =>
+        supabase
+          .from("order_items")
+          .update({
+            prep_status: "en_preparacion",
+            prep_started_at: new Date().toISOString(),
+          })
+          .eq("id", item.id),
+      ),
+    );
+    await supabase
+      .from("orders")
+      .update({ status: "en_preparacion" })
+      .eq("id", ticket.orderId);
     setSaving(false);
     onUpdate();
   }
 
+  async function marcarRestoListo() {
+    setSaving(true);
+    const pendientes = ticket.items.filter((i) => i.prep_status !== "listo");
+    await Promise.all(
+      pendientes.map((item) =>
+        supabase
+          .from("order_items")
+          .update({ prep_status: "listo" })
+          .eq("id", item.id),
+      ),
+    );
+    await markOrderReadyIfAllDone(ticket.orderId);
+    setSaving(false);
+    onUpdate();
+  }
+
+  async function toggleItem(item) {
+    setTogglingId(item.id);
+    const nextStatus = item.prep_status === "listo" ? "en_preparacion" : "listo";
+    await supabase
+      .from("order_items")
+      .update({ prep_status: nextStatus })
+      .eq("id", item.id);
+    await markOrderReadyIfAllDone(ticket.orderId);
+    setTogglingId(null);
+    onUpdate();
+  }
+
   const isPreparing2 = ticket.items.some(
-    (i) => i.prep_status === "en_preparacion",
+    (i) => i.prep_status === "en_preparacion" || i.prep_status === "listo",
   );
   const typeColor = TYPE_PILL_COLOR[ticket.type] ?? {
     bg: "#FFF",
@@ -190,21 +205,60 @@ function TicketCard({ ticket, onUpdate }) {
       )}
 
       <div style={s.ticketItems}>
-        {ticket.items.map((item) => (
-          <div key={item.id} style={s.ticketItem}>
-            <div style={s.qtyBadge}>{item.quantity}x</div>
-            <div>
-              <p style={s.itemName}>
-                {item.productName}
-                {item.subcuenta && (
-                  <span style={s.subcuentaTag}> · {item.subcuenta}</span>
-                )}
-              </p>
-              {item.note && <p style={s.itemNote}>{item.note}</p>}
+        {ticket.items.map((item) => {
+          const isDone = item.prep_status === "listo";
+          const clickable = !allPending;
+          return (
+            <div
+              key={item.id}
+              style={{
+                ...s.ticketItem,
+                opacity: togglingId === item.id ? 0.5 : 1,
+                cursor: clickable ? "pointer" : "default",
+              }}
+              onClick={() => clickable && toggleItem(item)}
+            >
+              <div
+                style={{
+                  ...s.qtyBadge,
+                  ...(isDone
+                    ? { backgroundColor: c.successSoft, color: c.success }
+                    : {}),
+                }}
+              >
+                {isDone ? "✓" : `${item.quantity}x`}
+              </div>
+              <div>
+                <p
+                  style={{
+                    ...s.itemName,
+                    ...(isDone
+                      ? {
+                          textDecoration: "line-through",
+                          color: c.inkFaint,
+                          fontWeight: 500,
+                        }
+                      : {}),
+                  }}
+                >
+                  {item.productName}
+                  {item.subcuenta && (
+                    <span style={s.subcuentaTag}> · {item.subcuenta}</span>
+                  )}
+                </p>
+                {item.note && <p style={s.itemNote}>{item.note}</p>}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {!allPending && (
+        <p style={s.progressTxt}>
+          {doneCount} de {ticket.items.length} listos
+          {!allPending && " — toca un item para marcarlo"}
+        </p>
+      )}
 
       {isPreparing2 && ticket.items[0]?.prep_started_at && (
         <div style={{ ...s.timerBox, color: urgency.color, backgroundColor: urgency.bg }}>
@@ -222,13 +276,13 @@ function TicketCard({ ticket, onUpdate }) {
           cursor: saving ? "not-allowed" : "pointer",
         }}
         disabled={saving}
-        onClick={handleAction}
+        onClick={allPending ? iniciarPreparacion : marcarRestoListo}
       >
         {saving
           ? "..."
-          : isPreparing2
-            ? "Marcar como listo"
-            : "Iniciar preparación"}
+          : allPending
+            ? "Iniciar preparación"
+            : "Marcar el resto como listo"}
       </button>
     </div>
   );
@@ -385,7 +439,10 @@ export default function PreparadorHome() {
   }, []);
 
   async function loadTickets() {
-    // Traer items pendientes y en preparacion con su info de pedido
+    // Trae todos los items del pedido (incluidos los ya listos) para poder
+    // seguir mostrando el ticket completo con sus checks mientras falte algo
+    // por terminar en esta estacion — se filtran los tickets ya completos
+    // mas abajo, no aqui.
     const { data } = await supabase
       .from("order_items")
       .select(
@@ -396,7 +453,6 @@ export default function PreparadorHome() {
         orders!inner(id, type, status, created_at, note, tables(name))
       `,
       )
-      .in("prep_status", ["pendiente", "en_preparacion"])
       .in("orders.status", ["abierto", "en_preparacion"])
       .order("created_at", { ascending: true });
 
@@ -432,6 +488,18 @@ export default function PreparadorHome() {
         subcuenta: item.subcuenta,
         prep_started_at: item.prep_started_at,
       });
+    }
+
+    // Un ticket desaparece de su estacion solo cuando TODOS sus items ahi ya
+    // quedaron listos — mientras falte uno, se sigue mostrando completo (con
+    // los ya hechos tachados) para que no se pierda la cuenta de cuantos van.
+    for (const st of ["frio", "caliente"]) {
+      for (const orderId of Object.keys(grouped[st])) {
+        const allDone = grouped[st][orderId].items.every(
+          (i) => i.prep_status === "listo",
+        );
+        if (allDone) delete grouped[st][orderId];
+      }
     }
 
     // Marcar pedidos que tienen items en ambas estaciones — util para que
@@ -741,6 +809,11 @@ const s = {
     margin: 0,
     fontStyle: "italic",
     fontWeight: 600,
+  },
+  progressTxt: {
+    fontSize: 12,
+    color: c.inkFaint,
+    margin: "-3px 0 9px",
   },
   ticketBtn: {
     width: "100%",
