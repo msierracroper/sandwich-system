@@ -77,8 +77,12 @@ function ClockIcon() {
   );
 }
 
-// Si ya no quedan items pendientes en ninguna estacion, el pedido pasa a listo.
-async function markOrderReadyIfAllDone(orderId) {
+// El pedido solo pasa a listo cuando el preparador confirma con el boton
+// "Completar pedido" — nunca solo por marcar items, asi el ticket no
+// desaparece solo si se tocan por error todos los items y da chance de
+// desmarcar antes de confirmar. Revisa TODAS las estaciones del pedido (no
+// solo la de este ticket) por si tiene items combinados en frio y caliente.
+async function completarPedido(orderId) {
   const { data: allItems } = await supabase
     .from("order_items")
     .select("prep_status")
@@ -87,6 +91,7 @@ async function markOrderReadyIfAllDone(orderId) {
   if (allReady) {
     await supabase.from("orders").update({ status: "listo" }).eq("id", orderId);
   }
+  return allReady;
 }
 
 function TicketCard({ ticket, onUpdate }) {
@@ -96,6 +101,7 @@ function TicketCard({ ticket, onUpdate }) {
   const doneCount = ticket.items.filter(
     (i) => i.prep_status === "listo",
   ).length;
+  const allDone = !allPending && doneCount === ticket.items.length;
 
   async function iniciarPreparacion() {
     setSaving(true);
@@ -129,7 +135,6 @@ function TicketCard({ ticket, onUpdate }) {
           .eq("id", item.id),
       ),
     );
-    await markOrderReadyIfAllDone(ticket.orderId);
     setSaving(false);
     onUpdate();
   }
@@ -141,8 +146,17 @@ function TicketCard({ ticket, onUpdate }) {
       .from("order_items")
       .update({ prep_status: nextStatus })
       .eq("id", item.id);
-    await markOrderReadyIfAllDone(ticket.orderId);
     setTogglingId(null);
+    onUpdate();
+  }
+
+  async function onCompletar() {
+    setSaving(true);
+    const allReady = await completarPedido(ticket.orderId);
+    setSaving(false);
+    if (!allReady) {
+      alert("Aún faltan items en la otra estación para cerrar este pedido.");
+    }
     onUpdate();
   }
 
@@ -256,7 +270,9 @@ function TicketCard({ ticket, onUpdate }) {
       {!allPending && (
         <p style={s.progressTxt}>
           {doneCount} de {ticket.items.length} listos
-          {!allPending && " — toca un item para marcarlo"}
+          {allDone
+            ? " — revisa y confirma abajo"
+            : " — toca un item para marcarlo"}
         </p>
       )}
 
@@ -276,13 +292,15 @@ function TicketCard({ ticket, onUpdate }) {
           cursor: saving ? "not-allowed" : "pointer",
         }}
         disabled={saving}
-        onClick={allPending ? iniciarPreparacion : marcarRestoListo}
+        onClick={allPending ? iniciarPreparacion : allDone ? onCompletar : marcarRestoListo}
       >
         {saving
           ? "..."
           : allPending
             ? "Iniciar preparación"
-            : "Marcar el resto como listo"}
+            : allDone
+              ? "Completar pedido"
+              : "Marcar el resto como listo"}
       </button>
     </div>
   );
@@ -490,17 +508,10 @@ export default function PreparadorHome() {
       });
     }
 
-    // Un ticket desaparece de su estacion solo cuando TODOS sus items ahi ya
-    // quedaron listos — mientras falte uno, se sigue mostrando completo (con
-    // los ya hechos tachados) para que no se pierda la cuenta de cuantos van.
-    for (const st of ["frio", "caliente"]) {
-      for (const orderId of Object.keys(grouped[st])) {
-        const allDone = grouped[st][orderId].items.every(
-          (i) => i.prep_status === "listo",
-        );
-        if (allDone) delete grouped[st][orderId];
-      }
-    }
+    // El ticket ya no desaparece solo por tener todos sus items marcados —
+    // se queda visible (tachado) hasta que el preparador confirma con el
+    // boton "Completar pedido", que es lo que de verdad cierra el pedido
+    // (orders.status = "listo") y lo saca de esta consulta.
 
     // Marcar pedidos que tienen items en ambas estaciones — util para que
     // cada tablet sepa que ese pedido tambien esta esperando en la otra
